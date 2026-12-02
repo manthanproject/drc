@@ -39,7 +39,7 @@
 </div>
 
 <style>
-	.bar { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 14px; background: var(--ink); color: var(--bg); }
+	.bar { animation: drc-rise 0.26s var(--ease-out); display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 14px; background: var(--ink); color: var(--bg); }
 	.tick { color: #5cc58b; font-weight: 800; font-size: 18px; }
 	.txt { flex: 1; font-size: 14px; font-weight: 600; }
 	.txt small { font-weight: 500; opacity: 0.75; font-size: 12.5px; }

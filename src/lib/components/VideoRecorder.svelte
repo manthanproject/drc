@@ -125,7 +125,7 @@
 </div>
 
 <style>
-	.rec { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; display: flex; flex-direction: column; }
+	.rec { animation: drc-fade 0.2s ease-out; position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; display: flex; flex-direction: column; }
 	video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 	.top, .bottom, .tip, .errbox { position: relative; z-index: 1; }
 	.top { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; }

@@ -102,5 +102,5 @@
 	.del { position: absolute; inset: 0 0 0 auto; width: 96px; border: 0; background: var(--bad, #c0392b); color: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
 	.del:disabled { opacity: 0.6; cursor: default; }
 	.fg { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 10px 0; background: var(--surface); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-	.fg.anim { transition: transform 0.18s ease; }
+	.fg.anim { transition: transform 0.3s var(--ease-sheet); }
 </style>

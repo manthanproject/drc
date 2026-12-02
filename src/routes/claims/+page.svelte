@@ -285,7 +285,7 @@
 	@media (max-width: 1023.98px) { .withbar { padding-bottom: 84px; } }
 	.lb { display: inline-flex; align-items: center; gap: 10px; }
 	.lb input { width: 20px; height: 20px; accent-color: var(--acc); margin: 0; flex: none; }
-	.tbar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 10px); z-index: 11;
+	.tbar { animation: drc-rise 0.26s var(--ease-out); position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 10px); z-index: 11;
 		display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 14px;
 		background: var(--ink); color: var(--bg); font-size: 14px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
 	.tbar button { height: 42px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--acc); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }

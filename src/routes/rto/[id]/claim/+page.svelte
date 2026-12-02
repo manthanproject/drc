@@ -250,7 +250,7 @@
 								</span>
 								<span class="evtxt">
 									<b>{e.label}</b>
-									{#if m.state === 'uploading'}<span class="bar"><span style="width: {m.pct}%"></span></span><small class="muted">Uploading {m.pct}%</small>
+									{#if m.state === 'uploading'}<span class="bar"><span style="transform: scaleX({m.pct / 100})"></span></span><small class="muted">Uploading {m.pct}%</small>
 									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}</small>
 									{:else if m.state === 'error'}<small class="bad">{m.err}</small>{/if}
 								</span>
@@ -355,7 +355,7 @@
 	.okt { color: var(--ok); font-weight: 600; }
 	.bad { color: var(--bad); font-weight: 600; }
 	.bar { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
-	.bar span { display: block; height: 100%; background: var(--acc); transition: width 0.2s; }
+	.bar span { display: block; height: 100%; background: var(--acc); transform-origin: left; transition: transform 0.2s ease-out; }
 	.act { height: 40px; min-width: 84px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--bad); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
 	.act.redo { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 	.alt { display: flex; justify-content: flex-end; gap: 14px; padding: 0 0 8px 50px; }

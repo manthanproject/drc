@@ -153,7 +153,7 @@
 {/if}
 
 <style>
-	.sheet { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; overflow: auto; }
+	.sheet { animation: drc-sheet 0.4s var(--ease-sheet); position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; overflow: auto; }
 	header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; }
 	header b { font-size: 16px; }
 	.x { height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 700; cursor: pointer; }

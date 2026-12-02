@@ -3,10 +3,11 @@
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import UndoBar from '#lib/components/UndoBar.svelte';
 	import MoneyStatus from '#lib/components/MoneyStatus.svelte';
+	import ExtraPaid from '#lib/components/ExtraPaid.svelte';
 	import { inr, dateShort, agoText } from '#lib/dashboard.ts';
 	import { claimReasonLabel } from '#lib/claims.ts';
 	import { rtoHref } from '#lib/scan.ts';
-	import { parsePassbook, parseCnDetails, suggestFor, monthLabel, rupees, moneyStatus } from '#lib/money.ts';
+	import { parsePassbook, parseCnDetails, suggestFor, monthLabel, rupees, moneyStatus, setAsideParts } from '#lib/money.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -40,6 +41,11 @@
 	const toMatch = $derived(data.lines.filter((l) => !l.credit_id && !l.label));
 	const labelled = $derived(data.lines.filter((l) => !l.credit_id && l.label));
 	const matched = $derived(data.lines.filter((l) => l.credit_id).slice(0, 15));
+	// money on a matched credit note that went to parcels we got back (shown in its own box above)
+	const extraOf = (note: string | null) => {
+		const parts = setAsideParts(note);
+		return { n: parts.length, amount: parts.reduce((t, p) => t + p.amount, 0) };
+	};
 	const notPaid = $derived(data.claims.filter((c) => c.status === 'approved' && Number(c.outstanding) > 0));
 	const sum = (xs: { amount: number | string }[]) => xs.reduce((t, x) => t + Number(x.amount), 0);
 	const LABEL: Record<string, string> = { received_parcel: 'Parcel we got back', not_claim: 'Not a claim' };
@@ -200,23 +206,26 @@
 		</div>
 		<p class="lead muted">Did each claim get paid? Upload Velocity's passbook; DRC finds the claim money in it and links it to the claim.</p>
 		<MoneyStatus s={status} />
+		{#if status.setAside.amount > 0}<ExtraPaid items={status.setAside.items} amount={status.setAside.amount} rtos={data.rtos} />{/if}
 		{#if undo}<div class="undo">{#key undo.eventId}<UndoBar text={undo.text} eventId={undo.eventId} ondone={undoDone} />{/key}</div>{/if}
 		{#if err}<p class="err" role="alert">{err}</p>{/if}
 
 		<section class="card up">
 			<div class="uh">
-				<b>Upload the passbook</b>
+				<b class="stp"><span class="num" aria-hidden="true">1</span>Upload the passbook</b>
 				<span class="small muted">
 					{data.lastImport?.at ? `Last upload ${agoText(data.lastImport.at, data.now)}${data.lastImport.from ? ` · covers ${dayIst(data.lastImport.from)} – ${dayIst(data.lastImport.to ?? '')}` : ''}` : 'Not uploaded yet'}
 				</span>
 			</div>
 			<p class="small when">When: once a week, or when Home asks for it.</p>
+			<details class="howto"><summary>How to get the file</summary>
 			<ol class="small steps">
 				<li>Open the Velocity panel → <b>Payments</b> (left menu) → <b>Passbook</b> tab</li>
 				<li>Date filter: from <b>{data.lastImport?.to ? dayIst(data.lastImport.to) : '1 Aug'}</b> to <b>today</b> (overlap with the last upload is fine; nothing counts twice)</li>
 				<li>Click the <b>download</b> icon at the right of the filters: a <b>.csv</b> file saves to your Downloads</li>
 				<li>Click <b>Choose passbook file</b> below and pick that file</li>
 			</ol>
+			</details>
 			<label class="file" class:busy>
 				<input type="file" accept=".csv,text/csv" onchange={upload} disabled={busy} />
 				<span>{busy ? 'Working…' : 'Choose passbook file (.csv)'}</span>
@@ -226,16 +235,19 @@
 
 		<section class="card up">
 			<div class="uh">
-				<b>Upload credit-note details</b>
+				<b class="stp"><span class="num" aria-hidden="true">2</span>Upload credit-note details</b>
 				<span class="small muted">Tells DRC which orders each credit note pays</span>
 			</div>
-			<p class="small when">When: after a passbook upload shows "claim credit found", or when Home asks for it.{#if lastCn} Last note in DRC: <b>{lastCn}</b>.{/if}</p>
+			<p class="small when">When: after a passbook upload shows "claim credit found", or when Home asks for it.</p>
+			{#if lastCn}<p class="small lastcn">Last note in DRC <span class="cnchip">{lastCn}</span></p>{/if}
+			<details class="howto"><summary>How to get the files</summary>
 			<ol class="small steps">
 				<li>Upload the passbook first (above): the note's money must be in DRC</li>
 				<li>Velocity panel → <b>Payments</b> → <b>Credit Note</b> tab</li>
 				<li>For each note newer than the last one in DRC, click the <b>second icon</b> on its row: its details <b>.csv</b> saves</li>
 				<li>Click <b>Choose credit-note detail file(s)</b> below and pick them (several at once is fine)</li>
 			</ol>
+			</details>
 			<label class="file" class:busy={cnBusy}>
 				<input type="file" accept=".csv,text/csv" multiple onchange={uploadCn} disabled={busy || cnBusy} />
 				<span>{cnBusy ? 'Working…' : 'Choose credit-note detail file(s) (.csv)'}</span>
@@ -247,7 +259,7 @@
 						<li class:bad={!l.ok}>
 							<b>{l.cn}</b> <span class="small">{l.text}</span>
 							{#if l.orders}
-								<span class="small muted">→ {#each l.orders as o, i (o.order)}{i ? ', ' : ''}{o.order} {rupees(o.amount)}{o.result === 'set_aside' ? ' set aside (parcel we got back)' : o.created ? ' (claim created)' : ''}{o.result === 'short_paid_accepted' ? ' short-paid' : ''}{/each}</span>
+								<span class="small muted">→ {#each l.orders as o, i (o.order)}{i ? ', ' : ''}{o.order} {rupees(o.amount)}{o.result === 'set_aside' ? ' extra (parcel we got back)' : o.created ? ' (claim created)' : ''}{o.result === 'short_paid_accepted' ? ' short-paid' : ''}{/each}</span>
 							{/if}
 						</li>
 					{/each}
@@ -255,7 +267,7 @@
 			{/if}
 		</section>
 
-		<div class="sec">CLAIM MONEY TO MATCH</div>
+		{#if toMatch.length}<div class="sec">CLAIM MONEY TO MATCH · {toMatch.length}</div>{/if}
 		{#each toMatch as l (l.id)}
 			{@const sug = suggestFor(Number(l.amount), data.claims, data.rtos)}
 			<section class="card line">
@@ -295,7 +307,7 @@
 				</div>
 			</section>
 		{:else}
-			<p class="small muted empty">{data.lines.length ? 'Every claim credit in the passbook is matched or labelled.' : 'Upload a passbook to see claim money here.'}</p>
+			<p class="small allok">{data.lines.length ? '✓ Every claim credit in the passbook is matched to a claim.' : 'Upload a passbook to see claim money here.'}</p>
 		{/each}
 
 		{#if notPaid.length}
@@ -323,13 +335,15 @@
 		{/if}
 
 		{#if matched.length}
-			<div class="sec">MATCHED</div>
-			<div class="card list">
+			<details class="card list fold">
+				<summary><span><b>Matched credit notes</b> <span class="small muted">latest {matched.length} · which claims each one paid</span></span><span class="tog" aria-hidden="true"><span class="open-t">Show</span><span class="close-t">Hide</span> <span class="chev">▾</span></span></summary>
 				{#each matched as l (l.id)}
 					{@const allocs = l.credit?.allocs ?? []}
+					{@const ex = extraOf(l.label_note)}
 					<div class="lrow">
 						<span><b class="money">{rupees(Number(l.amount))}</b> <span class="muted small">{dayIst(l.at)}{l.credit?.external_ref ? ` · ${l.credit.external_ref}` : ''}</span>
-							{#if l.label_note}<br /><span class="small aside">{l.label_note}</span>{/if}</span>
+							{#if ex.n}<br /><span class="xtag small">+ {rupees(ex.amount)} extra · {ex.n} parcel{ex.n === 1 ? '' : 's'} we got back</span>
+							{:else if l.label_note}<br /><span class="small muted">{l.label_note}</span>{/if}</span>
 						<span class="tos">
 							{#each allocs as a (a.claim_id)}
 								{@const c = claimById.get(a.claim_id)}
@@ -338,7 +352,7 @@
 						</span>
 					</div>
 				{/each}
-			</div>
+			</details>
 		{/if}
 
 		{#if data.months.length}
@@ -402,12 +416,47 @@
 	.go { min-height: 42px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-size: 13.5px; cursor: pointer; color: inherit; }
 	.go:disabled { opacity: 0.55; cursor: default; }
 	.accb { background: var(--acc); border-color: var(--acc); color: #fff; }
-	.empty { margin: 0 2px; }
 	.list { display: flex; flex-direction: column; padding: 4px 14px; }
 	.lrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 	.lrow:first-child { border-top: 0; }
 	.to { color: var(--acc); font-weight: 600; }
-	.aside { color: var(--warn, #b7791f); font-weight: 600; }
+	.stp { display: inline-flex; align-items: center; gap: 8px; font-size: 15.5px; letter-spacing: -0.01em; }
+	.num { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--acc-soft); color: var(--acc); font-size: 12px; font-weight: 800; }
+	.lastcn { margin: 0; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.cnchip { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); background: var(--sunk); border-radius: 8px; padding: 2px 8px; }
+	/* motion (dropy-apple-motion): press feedback on touch, hover only on real pointers, reveal on open */
+	.file { transition: background-color 0.15s ease-out, transform 0.1s ease-out; }
+	.file:active, .go:active:not(:disabled), .tog:active { transform: scale(0.98); }
+	.go { transition: transform 0.1s ease-out, background-color 0.15s ease-out; }
+	a.lrow { transition: background-color 0.15s ease-out; }
+	.fold > summary { transition: background-color 0.15s ease-out; }
+	@media (hover: hover) {
+		.file:hover { background: var(--acc-soft); }
+		a.lrow:hover { background: var(--sunk); }
+		.go:hover:not(:disabled):not(.accb) { background: var(--sunk); }
+	}
+	details[open] > :not(summary) { animation: reveal 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+	@keyframes reveal { from { opacity: 0; transform: translateY(-4px); } }
+	@media (prefers-reduced-motion: reduce) {
+		details[open] > :not(summary) { animation: none; }
+		.file, .go, a.lrow, .chev { transition: none; }
+		.file:active, .go:active, .tog:active { transform: none; }
+	}
+	.xtag { display: inline-block; margin-top: 3px; padding: 2px 8px; border-radius: 999px; background: #fff3d9; color: #7a5300; font-weight: 600; }
+	.allok { margin: 14px 2px 0; color: var(--acc); font-weight: 600; }
+	.howto summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--acc); width: max-content; padding-block: 4px; }
+	.howto .steps { margin-top: 6px; }
+	.fold { margin-top: 18px; }
+	.fold > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
+	.fold > summary::-webkit-details-marker { display: none; }
+	.fold[open] > summary { border-bottom: 1px solid var(--line); }
+	.fold .lrow:first-of-type { border-top: 0; }
+	.tog { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 12px; transition: transform 0.1s ease-out; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--acc); font-weight: 700; font-size: 13px; white-space: nowrap; }
+	.chev { display: inline-block; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+	.close-t { display: none; }
+	.fold[open] .open-t { display: none; }
+	.fold[open] .close-t { display: inline; }
+	.fold[open] .chev { transform: rotate(180deg); }
 	.tos { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 	.cnl { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 	.cnl li.bad { color: var(--bad); }

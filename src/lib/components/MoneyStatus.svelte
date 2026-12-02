@@ -39,12 +39,6 @@
 		{/each}
 	</ul>
 
-	{#if s.setAside.amount > 0}
-		<p class="aside small">
-			<b>{inr(s.setAside.amount)} set aside, not counted as recovered</b>: Velocity paid it for {s.setAside.orders.length ? s.setAside.orders.join(', ') : 'parcels'} we got back, so they may take it back.
-		</p>
-	{/if}
-
 	<details class="how">
 		<summary>How the money works</summary>
 		<ol class="small">
@@ -52,7 +46,7 @@
 			<li><b>Velocity answers</b>: DRC reads the dispute status every 15 min. Rejected → escalate with a ticket. Approved → wait for the credit note.</li>
 			<li><b>Money arrives</b>: Velocity adds a credit note to your wallet. Upload the <b>passbook</b> below so DRC sees the money.</li>
 			<li><b>Matched to claims</b>: upload the <b>credit-note details</b> → DRC links each rupee to its order and closes the claim. That money is <b>Recovered</b>.</li>
-			<li><b>Set aside</b>: if a credit note pays for a parcel we actually got back, DRC keeps it apart, because Velocity may take it back.</li>
+			<li><b>Extra from Velocity</b>: if a credit note pays for a parcel we actually got back, DRC keeps that money apart in its own box below, so it never counts as recovered claim money.</li>
 		</ol>
 	</details>
 </section>
@@ -81,8 +75,11 @@
 	.n { white-space: nowrap; }
 	.amt { font-variant-numeric: tabular-nums; text-align: right; min-width: 76px; }
 	.amt.bad { color: var(--bad); }
-	.aside { margin: 0; padding: 10px 14px; border-radius: 14px; background: #fff5e0; color: #7a5300; }
-	.how summary { cursor: pointer; font-weight: 700; color: var(--acc); font-size: 13.5px; }
+	.how summary { cursor: pointer; font-weight: 700; color: var(--acc); font-size: 13.5px; padding-block: 6px; width: max-content; }
+	.how[open] ol { animation: reveal 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+	@keyframes reveal { from { opacity: 0; transform: translateY(-4px); } }
+	.bar div { transition: flex-grow 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+	@media (prefers-reduced-motion: reduce) { .how[open] ol { animation: none; } .bar div { transition: none; } }
 	.how ol { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: #4b5059; }
 	@media (max-width: 420px) {
 		.rows li { grid-template-columns: 10px minmax(0, 1fr) auto; }

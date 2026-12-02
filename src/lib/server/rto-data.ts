@@ -32,7 +32,11 @@ export async function allRtos(opts: { returns?: boolean } = {}): Promise<Rto[]> 
  * in the stage tiles or the RTO lists. One small query, only when such a claim exists.
  */
 export async function claimOnlyRtos(have: Rto[], claims: { rto_id: string; status: string }[]): Promise<Rto[]> {
-	const ids = missingClaimRtoIds(have, claims);
+	return rtosByIds(missingClaimRtoIds(have, claims));
+}
+
+/** Parcels by id, any kind or stage (e.g. a closed delivery claim's parcel that a credit note paid). */
+export async function rtosByIds(ids: string[]): Promise<Rto[]> {
 	const out: Rto[] = [];
 	for (let i = 0; i < ids.length; i += 200) {
 		const { data, error } = await db().from('rtos').select(RTO_COLS).in('id', ids.slice(i, i + 200));

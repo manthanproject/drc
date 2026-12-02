@@ -336,7 +336,15 @@ export interface StatusLine {
 	label: string | null;
 	label_note: string | null;
 	credit_id: string | null;
-	credit?: { allocs?: { amount: number | string }[] } | null;
+	at?: string | null;
+	credit?: { external_ref?: string | null; allocs?: { amount: number | string }[] } | null;
+}
+/** One order Velocity paid for although the parcel came back to us (kept, shown apart from recovered). */
+export interface ExtraPaid {
+	order: string;
+	amount: number;
+	cn: string | null;
+	at: string | null;
 }
 export type BucketKey = 'recovered' | 'approved' | 'waiting' | 'rejected' | 'draft' | 'lost';
 export interface MoneyBucket {
@@ -352,7 +360,7 @@ export interface MoneyStatus {
 	asked: number;
 	recovered: number;
 	stillOpen: number;
-	setAside: { n: number; amount: number; orders: string[] };
+	setAside: { n: number; amount: number; orders: string[]; items: ExtraPaid[] };
 	labelledNotClaim: number;
 }
 
@@ -363,6 +371,8 @@ const n2 = (v: unknown) => {
 
 /** The money a claim is worth now: approved, else expected (Velocity's cap), else what we claimed. */
 export const claimWorth = (c: StatusClaim) => n2(c.approved_amount ?? c.expected_amount ?? c.claimed_amount);
+
+const r2a = (x: number) => Math.round(x * 100) / 100;
 
 /** "#3082 ₹2,500, #1419 ₹1,728" inside a set-aside note → [{order, amount}]. */
 export function setAsideParts(note: string | null | undefined): { order: string; amount: number }[] {
@@ -404,23 +414,27 @@ export function moneyStatus(claims: StatusClaim[], lines: StatusLine[], velocity
 			else add('waiting', left);
 		}
 	}
-	const aside = { n: 0, amount: 0, orders: [] as string[] };
+	const aside = { n: 0, amount: 0, orders: [] as string[], items: [] as ExtraPaid[] };
 	let notClaim = 0;
 	for (const l of lines) {
 		if (l.label === 'not_claim') notClaim += n2(l.amount);
 		if (l.label !== 'received_parcel') continue;
 		const parts = setAsideParts(l.label_note);
+		const cn = l.credit?.external_ref ?? String(l.label_note ?? '').match(/VSF\/FN\/[\w/]+/)?.[0] ?? null;
 		if (parts.length) {
 			for (const p of parts) {
 				aside.n++;
 				aside.amount += p.amount;
 				aside.orders.push(p.order);
+				aside.items.push({ order: p.order, amount: p.amount, cn, at: l.at ?? null });
 			}
 		} else {
 			// labelled by hand without a split: everything on this line not paid to a claim
 			const linked = (l.credit?.allocs ?? []).reduce((t, a) => t + n2(a.amount), 0);
+			const left = Math.max(n2(l.amount) - linked, 0);
 			aside.n++;
-			aside.amount += Math.max(n2(l.amount) - linked, 0);
+			aside.amount += left;
+			aside.items.push({ order: '', amount: r2a(left), cn, at: l.at ?? null });
 		}
 	}
 	const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -432,7 +446,13 @@ export function moneyStatus(claims: StatusClaim[], lines: StatusLine[], velocity
 		asked: r2(recovered + stillOpen + b.lost.amount),
 		recovered,
 		stillOpen,
-		setAside: { n: aside.n, amount: r2(aside.amount), orders: aside.orders },
+		setAside: {
+			n: aside.n,
+			amount: r2(aside.amount),
+			orders: aside.orders,
+			// newest credit note first
+			items: aside.items.sort((x, y) => String(y.at ?? '').localeCompare(String(x.at ?? '')))
+		},
 		labelledNotClaim: r2(notClaim)
 	};
 }

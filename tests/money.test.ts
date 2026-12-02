@@ -144,9 +144,9 @@ test('money status: every claim rupee in one bucket, set-aside kept apart', asyn
 		{ id: 'h', rto_id: 'r8', status: 'closed', claimed_amount: 500, received: 0 }
 	];
 	const lines = [
-		{ amount: 4999.99, label: 'received_parcel', label_note: 'Set aside from VSF/FN/1026/246: #3082 ₹2,500 (parcel we got back, Velocity may take it back)', credit_id: 'k1', credit: { allocs: [{ amount: 2499.99 }] } },
-		{ amount: 1728, label: 'received_parcel', label_note: 'Set aside from VSF/FN/1026/096: #1419 ₹1,728 (parcel we got back, Velocity may take it back)', credit_id: 'k2', credit: { allocs: [] } },
-		{ amount: 300, label: 'received_parcel', label_note: 'came back', credit_id: null, credit: null },
+		{ amount: 4999.99, at: '2026-10-08T10:00:00Z', label: 'received_parcel', label_note: 'Set aside from VSF/FN/1026/246: #3082 ₹2,500 (parcel we got back, Velocity may take it back)', credit_id: 'k1', credit: { external_ref: 'VSF/FN/1026/246', allocs: [{ amount: 2499.99 }] } },
+		{ amount: 1728, at: '2026-10-01T10:00:00Z', label: 'received_parcel', label_note: 'Set aside from VSF/FN/1026/096: #1419 ₹1,728 (parcel we got back, Velocity may take it back)', credit_id: 'k2', credit: { allocs: [] } },
+		{ amount: 300, at: '2026-11-26T10:00:00Z', label: 'received_parcel', label_note: 'came back', credit_id: null, credit: null },
 		{ amount: 50, label: 'not_claim', label_note: null, credit_id: null }
 	];
 	const s = moneyStatus(claims, lines, (id) => id === 'r3' || id === 'r4');
@@ -155,7 +155,14 @@ test('money status: every claim rupee in one bucket, set-aside kept apart', asyn
 	assert.equal(s.recovered, 4678.99);
 	assert.equal(s.stillOpen, 6006);
 	assert.equal(s.asked, 11184.99);
-	assert.deepEqual(s.setAside, { n: 3, amount: 4528, orders: ['#3082', '#1419'] });
+	assert.deepEqual({ n: s.setAside.n, amount: s.setAside.amount, orders: s.setAside.orders }, { n: 3, amount: 4528, orders: ['#3082', '#1419'] });
+	// 2 Dec: the extra money gets its own box on Money, one row per order, newest credit note first; the note name
+	// comes from the credit, or from the set-aside note when the credit has none
+	assert.deepEqual(s.setAside.items, [
+		{ order: '', amount: 300, cn: null, at: '2026-11-26T10:00:00Z' },
+		{ order: '#3082', amount: 2500, cn: 'VSF/FN/1026/246', at: '2026-10-08T10:00:00Z' },
+		{ order: '#1419', amount: 1728, cn: 'VSF/FN/1026/096', at: '2026-10-01T10:00:00Z' }
+	]);
 	assert.equal(s.labelledNotClaim, 50);
 	assert.deepEqual(setAsideParts('Set aside from X: #3082 ₹2,500, #1419 ₹1,728.50 (…)'), [{ order: '#3082', amount: 2500 }, { order: '#1419', amount: 1728.5 }]);
 });

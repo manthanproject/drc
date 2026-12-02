@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { db } from './supabase.ts';
 import { fail, UUID } from './actions.ts';
-import { allRtos, claimOnlyRtos } from './rto-data.ts';
+import { allRtos, rtosByIds } from './rto-data.ts';
 import { categoryOf, monthly, rupees, type LedgerRow, type MonthlyRow } from '#lib/money.ts';
 import { latestDispute } from '#lib/dashboard.ts';
 
@@ -121,7 +121,9 @@ export async function loadMoney() {
 		if (r.error) throw new Error(`${n}: ${r.error.message}`);
 	const owed = new Map((money.data ?? []).map((m) => [m.claim_id as string, m]));
 	const allClaims = (claims.data ?? []) as MoneyClaim[];
-	const rtos = [...listed, ...(await claimOnlyRtos(listed, allClaims))];
+	// + the parcel of every claim not in the RTO list (customer returns, closed delivery claims): Money names each claim's order
+	const have = new Set(listed.map((r) => r.id));
+	const rtos = [...listed, ...(await rtosByIds([...new Set(allClaims.map((c) => c.rto_id).filter((id) => !have.has(id)))]))];
 	const want = new Set(allClaims.map((c) => c.rto_id));
 	return {
 		lines: (lines.data ?? []) as unknown as MoneyLine[],
