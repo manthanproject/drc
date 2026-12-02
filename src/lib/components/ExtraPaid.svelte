@@ -15,12 +15,12 @@
 <details class="card xp">
 	<summary>
 		<span class="ttl">
-			<span class="small muted">Extra from Velocity</span>
+			<span class="small muted">Extra from couriers</span>
 			<span class="line"><b class="amt-big">{inr(amount)}</b> <span class="cnt">{items.length} parcel{items.length === 1 ? '' : 's'} we got back</span></span>
 		</span>
 		<span class="tog" aria-hidden="true"><span class="open-t">Show</span><span class="close-t">Hide</span> <span class="chev">▾</span></span>
 	</summary>
-	<p class="small lead">Velocity paid these as lost or not received, but the parcel came back to us. Kept apart, so it is <b>not</b> in Recovered above. Velocity could still reverse them.</p>
+	<p class="small lead">Velocity or Shiprocket paid these as lost or not received, but the parcel came back to us. Kept apart, so it is <b>not</b> in Recovered above. The courier could still reverse them.</p>
 	<ul class="rows">
 		{#each items as x, i (x.order + i)}
 			<li>

@@ -41,7 +41,7 @@
 
 	{#if s.setAside.amount > 0}
 		<div class="total">
-			<span class="lbl">Total received from Velocity<span class="small muted">Recovered {inr(s.recovered)} + Extra {inr(s.setAside.amount)}</span></span>
+			<span class="lbl">Total received from couriers<span class="small muted">Recovered {inr(s.recovered)} + Extra {inr(s.setAside.amount)}</span></span>
 			<b class="amt">{inr(s.recovered + s.setAside.amount)}</b>
 		</div>
 	{/if}
@@ -53,7 +53,7 @@
 			<li><b>Velocity answers</b>: DRC reads the dispute status every 15 min. Rejected → escalate with a ticket. Approved → wait for the credit note.</li>
 			<li><b>Money arrives</b>: Velocity adds a credit note to your wallet. Upload the <b>passbook</b> below so DRC sees the money.</li>
 			<li><b>Matched to claims</b>: upload the <b>credit-note details</b> → DRC links each rupee to its order and closes the claim. That money is <b>Recovered</b>.</li>
-			<li><b>Extra from Velocity</b>: if a credit note pays for a parcel we actually got back, DRC keeps that money apart in its own box below, so it never counts as recovered claim money.</li>
+			<li><b>Extra from couriers</b>: if a Velocity or Shiprocket credit note pays for a parcel we actually got back, DRC keeps that money apart in its own box below, so it never counts as recovered claim money.</li>
 		</ol>
 	</details>
 </section>
