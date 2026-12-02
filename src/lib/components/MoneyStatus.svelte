@@ -39,6 +39,13 @@
 		{/each}
 	</ul>
 
+	{#if s.setAside.amount > 0}
+		<div class="total">
+			<span class="lbl">Total received from Velocity<span class="small muted">Recovered {inr(s.recovered)} + Extra {inr(s.setAside.amount)}</span></span>
+			<b class="amt">{inr(s.recovered + s.setAside.amount)}</b>
+		</div>
+	{/if}
+
 	<details class="how">
 		<summary>How the money works</summary>
 		<ol class="small">
@@ -75,6 +82,8 @@
 	.n { white-space: nowrap; }
 	.amt { font-variant-numeric: tabular-nums; text-align: right; min-width: 76px; }
 	.amt.bad { color: var(--bad); }
+	.total { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: -14px; padding: 14px 0 2px; border-top: 2px solid var(--ink); }
+	.total .amt { font-size: 20px; letter-spacing: -0.01em; }
 	.how summary { cursor: pointer; font-weight: 700; color: var(--acc); font-size: 13.5px; padding-block: 6px; width: max-content; }
 	.how[open] ol { animation: reveal 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
 	@keyframes reveal { from { opacity: 0; transform: translateY(-4px); } }
