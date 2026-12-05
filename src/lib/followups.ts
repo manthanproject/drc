@@ -85,7 +85,7 @@ export interface TextRto {
 
 const inrFmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const rs = (n: number) => `₹${inrFmt.format(Math.round(n))}`;
-const orderName = (r: TextRto) => (/^\d+(-\d+)*$/.test(String(r.order_no ?? '')) ? `#Dropy-${r.order_no}` : String(r.order_no ?? ''));
+const orderName = (r: TextRto) => (/^\d+[a-z]?(-\d+)*$/i.test(String(r.order_no ?? '')) ? `#Dropy-${r.order_no}` : String(r.order_no ?? ''));
 const SIGN = ['', 'Thanks & Regards,', 'Team Dropy', 'support@dropy.in'];
 const value = (c: FollowClaim, r: TextRto) => num(c.approved_amount) || num(c.expected_amount) || num(c.claimed_amount) || num(r.order_value);
 

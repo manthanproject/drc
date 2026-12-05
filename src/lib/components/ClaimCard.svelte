@@ -50,7 +50,7 @@
 	const srLate = $derived(!!srDue && Date.parse(srDue) < Date.now());
 	const byKind = (k: string) => media.find((m) => m.kind === k);
 	const photos = $derived(['collage', 'front', 'back', 'label'].map((k) => [k, byKind(k)] as const).filter(([, m]) => !!m));
-	const orderName = $derived(/^\d+(-\d+)*$/.test(orderNo ?? '') ? `#Dropy-${orderNo}` : orderNo ?? '');
+	const orderName = $derived(/^\d+[a-z]?(-\d+)*$/i.test(orderNo ?? '') ? `#Dropy-${orderNo}` : orderNo ?? '');
 
 	async function copy(value: string, what: 'type' | 'text' | 'awb') {
 		try {

@@ -127,6 +127,9 @@ test('non-Dropy tag', () => {
 	assert.equal(isNonDropy(rto({ order_no: 'Praveen' })), true);
 	assert.equal(isNonDropy(rto({ order_no: 'Krishna 1005' })), true);
 	assert.equal(isNonDropy(rto({ order_no: '1642-1-1' })), false);
+	// new store order numbers (digits + one letter) are Dropy orders too
+	for (const o of ['1867G', '9248E', '3286L', '6986V-1']) assert.equal(isNonDropy(rto({ order_no: o })), false, o);
+	assert.equal(orderLabel(rto({ order_no: '1867G' })), '#1867G');
 });
 
 test('search: order forms, AWB, phone, name', () => {

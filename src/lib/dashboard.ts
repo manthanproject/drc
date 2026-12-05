@@ -147,7 +147,8 @@ export const lastMove = (r: Rto): number | null => ms(r.last_movement_at) ?? ms(
 export const isSheetOnly = (r: Rto): boolean => r.legacy_source === 'sheet' || !r.forward_awb;
 
 /** Orders on the Velocity account that are not Dropy orders ("Praveen", "Krishna 1005"). */
-export const isNonDropy = (r: Rto): boolean => !!r.order_no && !/^\d+(-\d+)*$/.test(r.order_no);
+// Dropy order numbers: old Shopify form 3479 / 1642-1-1, and the new store form 6986V / 6986V-1 (digits + one letter, Dec 2026).
+export const isNonDropy = (r: Rto): boolean => !!r.order_no && !/^\d+[a-z]?(-\d+)*$/i.test(r.order_no);
 
 export const orderLabel = (r: Rto): string =>
 	!r.order_no ? 'Unknown parcel' : isNonDropy(r) ? r.order_no : `#${r.order_no}`;

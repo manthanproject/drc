@@ -27,7 +27,7 @@ export function findMatches(rtos: Rto[], raw: string): { by: MatchBy; matches: R
 	if (order) {
 		const byOrder = rtos.filter((r) => {
 			const o = (r.order_no ?? '').toLowerCase();
-			return o === order || (/^\d+(-\d+)*$/.test(order) && o.startsWith(order + '-'));
+			return o === order || (/^\d+[a-z]?(-\d+)*$/i.test(order) && o.startsWith(order + '-'));
 		});
 		if (byOrder.length) {
 			byOrder.sort((a, b) => depth(a.order_no) - depth(b.order_no) || (a.order_no ?? '').localeCompare(b.order_no ?? ''));

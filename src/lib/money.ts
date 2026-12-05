@@ -169,7 +169,7 @@ const inr = (n: number) => `₹${new Intl.NumberFormat('en-IN', { maximumFractio
  */
 export function suggestFor(amount: number, claims: MatchClaim[], rtos: MatchRto[], caps: number[] = [2500, 5000]): Suggestion[] {
 	const byId = new Map(rtos.map((r) => [r.id, r]));
-	const label = (r: MatchRto) => (/^\d+(-\d+)*$/.test(String(r.order_no ?? '')) ? `#${r.order_no}` : String(r.order_no ?? r.forward_awb ?? '?'));
+	const label = (r: MatchRto) => (/^\d+[a-z]?(-\d+)*$/i.test(String(r.order_no ?? '')) ? `#${r.order_no}` : String(r.order_no ?? r.forward_awb ?? '?'));
 	const out: Suggestion[] = [];
 	const claimed = new Set<string>();
 	for (const c of claims) {
@@ -275,7 +275,7 @@ const CN_HEADERS = {
 /** '#Dropy-3082' | 'Dropy-3082' | '3082' → '3082'. Other ids kept as they are. */
 export function orderNoOf(v: string): string {
 	const s = v.trim().replace(/^#/, '');
-	const m = s.match(/^dropy[-\s]?(\d+(?:-\d+)*)$/i);
+	const m = s.match(/^dropy[-\s]?(\d+[a-z]?(?:-\d+)*)$/i);
 	return m ? m[1] : s;
 }
 

@@ -32,7 +32,7 @@
 	const claimById = $derived(new Map(data.claims.map((c) => [c.id, c])));
 	const orderOf = (rtoId: string) => {
 		const r = rtoById.get(rtoId);
-		return !r ? '?' : /^\d+(-\d+)*$/.test(String(r.order_no ?? '')) ? `#${r.order_no}` : String(r.order_no ?? r.forward_awb ?? '?');
+		return !r ? '?' : /^\d+[a-z]?(-\d+)*$/i.test(String(r.order_no ?? '')) ? `#${r.order_no}` : String(r.order_no ?? r.forward_awb ?? '?');
 	};
 	const OPEN = new Set(['raised', 'waiting', 'escalated', 'approved', 'rejected']);
 	const openClaims = $derived(
@@ -95,7 +95,7 @@
 		}
 	}
 
-	const orderLabel = (o: string | null) => (/^\d+(-\d+)*$/.test(String(o ?? '')) ? `#${o}` : String(o ?? '?'));
+	const orderLabel = (o: string | null) => (/^\d+[a-z]?(-\d+)*$/i.test(String(o ?? '')) ? `#${o}` : String(o ?? '?'));
 
 	/** Velocity → Credit Note → second icon: one file per note; several files at once is fine. */
 	async function uploadCn(e: Event) {

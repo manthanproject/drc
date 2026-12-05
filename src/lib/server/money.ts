@@ -73,7 +73,7 @@ export async function applyCreditNote(raw: unknown): Promise<CnResult> {
 		if (m.includes('DRC_NO_PASSBOOK_LINE'))
 			error(409, `No unmatched ${total} claim credit in the passbook. Upload the latest passbook first. If you linked it by hand, undo that link first`);
 		const got = m.match(/DRC_CN_RECEIVED (\S+)/);
-		if (got) error(409, `${/^\d+(-\d+)*$/.test(got[1]) ? '#' : ''}${got[1]} was scanned in (we have the parcel) and has no claim. Nothing saved for this note. Label the money "Parcel we got back" and tell Velocity`);
+		if (got) error(409, `${/^\d+[a-z]?(-\d+)*$/i.test(got[1]) ? '#' : ''}${got[1]} was scanned in (we have the parcel) and has no claim. Nothing saved for this note. Label the money "Parcel we got back" and tell Velocity`);
 		const awb = m.match(/DRC_CN_UNKNOWN_AWB (\S+)/);
 		if (awb) error(409, `AWB ${awb[1]} is not an RTO in DRC. Nothing saved for this note`);
 		fail(m);

@@ -42,7 +42,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			.order('reship_checked_at', { ascending: true, nullsFirst: true })
 			.limit(BATCH * 2);
 		if (error) throw new Error(`rtos: ${error.message}`);
-		const todo = (rtos ?? []).filter((r) => /^\d+(-\d+)*$/.test(r.order_no ?? '')).slice(0, BATCH); // Dropy orders only
+		const todo = (rtos ?? []).filter((r) => /^\d+[a-z]?(-\d+)*$/i.test(r.order_no ?? '')).slice(0, BATCH); // Dropy orders only
 
 		const ids = todo.map((r) => r.id);
 		const { data: items, error: e2 } = ids.length

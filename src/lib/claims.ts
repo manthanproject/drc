@@ -165,7 +165,7 @@ export interface RemarksInput {
 /** The remarks to paste into Velocity → Dispute (editable before copying). Never names the company, only "our warehouse". */
 export function claimRemarks(x: RemarksInput): string {
 	const reason = reasonOf(x.reason)!;
-	const order = /^\d+(-\d+)*$/.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
 	const when = x.rto_delivered_at
 		? `was delivered ${x.customer_return ? 'to' : 'back to'} our warehouse on ${dateLong(x.rto_delivered_at)}`
 		: `was received back at our warehouse on ${dateLong(x.received_at)}`;
@@ -246,7 +246,7 @@ export interface MdndInput {
 
 /** MDND remarks for Velocity → Dispute → MDND. Never names the company. */
 export function mdndRemarks(x: MdndInput): string {
-	const order = /^\d+(-\d+)*$/.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
 	const carrier = carrierShort(x.carrier_name);
 	const place = placeText(x.last_event_location);
 	const where = place && /deliver/i.test(x.last_event_text ?? '') ? ` at ${place}` : '';
@@ -282,7 +282,7 @@ const SR_FINDING: Record<string, string> = {
 	near_expiry: 'a different near-expiry unit inside, not our fresh stock'
 };
 export function shiprocketRemarks(x: RemarksInput): string {
-	const order = /^\d+(-\d+)*$/.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
 	const day = dateLong(x.rto_delivered_at ?? x.received_at);
 	const finding = SR_FINDING[x.reason] ?? reasonOf(x.reason)!.finding;
 	const head = `RTO ${order} (AWB ${x.forward_awb ?? '-'}) delivered back ${day}. On opening: ${finding}.`;
