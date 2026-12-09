@@ -18,6 +18,7 @@ export const variables = defineEnvVars({
 	RETURN_ORDERS_ID: { description: 'Dropy Return Orders spreadsheet ID', schema: requiredLive('RETURN_ORDERS_ID') },
 	DRC_UPLOADER_URL: { description: 'Apps Script web app URL (DRC Uploader on warhawkchaos)', schema: requiredLive('DRC_UPLOADER_URL') },
 	DRC_UPLOADER_TOKEN: { description: 'Shared secret for DRC Uploader', schema: requiredLive('DRC_UPLOADER_TOKEN') },
+	DRC_MAIL_TOKEN: { description: 'Shared secret for DRC Mail Relay (Apps Script on admin@dropy.in posting courier ticket emails)', schema: (v: string | undefined) => v ?? '' },
 	APP_PASSWORD: { description: 'Single shared DRC login password', schema: requiredLive('APP_PASSWORD') },
 	VELOCITY_API_URL: { description: 'Velocity Shipping API base URL', schema: requiredLive('VELOCITY_API_URL') },
 	VELOCITY_API_KEY: { description: 'Velocity API key named DRC (Settings > API Keys, Bearer, up to 365 days)', schema: requiredLive('VELOCITY_API_KEY') },

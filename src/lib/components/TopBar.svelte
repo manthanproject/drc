@@ -64,12 +64,12 @@
 	.brand { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
 	.brand b { font-size: 17px; }
 	nav { display: flex; gap: 2px; white-space: nowrap; }
-	nav a { padding: 8px 14px; border-radius: 999px; font-size: 14.5px; font-weight: 600; color: var(--muted); }
+	nav a { padding: 8px 11px; border-radius: 999px; font-size: 14.5px; font-weight: 600; color: var(--muted); }
 	nav a.on { color: var(--ink); background: var(--sunk); font-weight: 700; }
 	nav a { transition: background-color 0.15s ease-out, color 0.15s ease-out; }
 	@media (hover: hover) { nav a:hover { color: var(--ink); background: var(--sunk); } }
 	.grow { flex: 1; }
-	.find { display: flex; align-items: center; gap: 8px; height: 42px; width: clamp(170px, 20vw, 300px); border-radius: 999px; border: 1px solid transparent; background: var(--sunk); padding: 0 16px; color: var(--muted); }
+	.find { display: flex; align-items: center; gap: 8px; height: 42px; flex: 0 1 300px; min-width: 150px; border-radius: 999px; border: 1px solid transparent; background: var(--sunk); padding: 0 16px; color: var(--muted); }
 	.find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 13.5px; color: var(--ink); }
 	.find:focus-within { border-color: var(--acc); }
 	.sync { background: none; border: 0; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
@@ -78,7 +78,8 @@
 	.scan { height: 42px; padding: 0 20px; border-radius: 999px; background: var(--acc); color: var(--acc-ink); display: inline-flex; align-items: center; font-weight: 700; white-space: nowrap; }
 	.scan.on { outline: 3px solid var(--acc-soft); }
 	.sr { position: absolute; left: -9999px; }
-	@media (max-width: 1365px) { .in { gap: 12px; padding: 0 18px; } nav a { padding: 8px 10px; } .find { width: 190px; } }
+	@media (max-width: 1365px) { .in { gap: 12px; padding: 0 18px; } nav a { padding: 8px 10px; } .find { flex-basis: 190px; } }
 	/* small laptops / tablets: the menu and sync status need the room; search stays on All RTOs and Scan */
 	@media (max-width: 1279px) { .find { display: none; } nav a { font-size: 14px; padding: 8px 9px; } }
+	@media (max-width: 1100px) { .in { gap: 8px; padding: 0 14px; } nav a { font-size: 13.5px; padding: 8px 7px; } }
 </style>

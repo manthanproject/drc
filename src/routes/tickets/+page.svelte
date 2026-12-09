@@ -7,6 +7,8 @@
 	import NewTicketSheet from '#lib/components/NewTicketSheet.svelte';
 	import { ticketStateLabel, parcelStatus, followUpText, hasLive, type TicketSummary, type DeskCourier } from '#lib/ticket-desk.ts';
 	import { claimReasonLabel } from '#lib/claims.ts';
+	import { KIND_LABEL, gmailLink, type MailRow } from '#lib/ticket-mail.ts';
+	import { whenShort } from '#lib/tat.ts';
 	import { inr, dateShort } from '#lib/dashboard.ts';
 	import { rtoHref } from '#lib/scan.ts';
 	import type { PageProps } from './$types';
@@ -27,7 +29,7 @@
 	let sheetN = 0;
 
 	const inFilter = (t: TicketSummary, f: Filter) =>
-		f === 'all' || (f === 'open' ? t.state === 'follow_now' || t.state === 'waiting' : f === 'credit' ? t.state === 'credit_due' : t.state === 'closed');
+		f === 'all' || (f === 'open' ? ['reply_now', 'replied', 'follow_now', 'waiting'].includes(t.state) : f === 'credit' ? t.state === 'credit_due' : t.state === 'closed');
 	const list = $derived(data.tickets.filter((t) => inFilter(t, filter)));
 	const counts = $derived({
 		open: data.tickets.filter((t) => inFilter(t, 'open')).length,
@@ -126,6 +128,22 @@
 	const reasonWord = (r: string) => (r === 'mdnd' ? 'Not received' : claimReasonLabel(r));
 	const statusTone = (s: string) => (s === 'Paid' || s === 'Paid (short)' || s === 'Approved' ? 'ok' : s === 'Rejected' || s === 'Written off' ? 'bad' : s === 'Withdrawn' || s === 'Closed' ? 'mute' : 'warn');
 	const COURIER: Record<DeskCourier, string> = { velocity: 'Velocity', shiprocket: 'Shiprocket' };
+	// first useful words of a courier email: greeting dropped
+	const gist = (m: MailRow, n = 150) => {
+		const t = m.body.replace(/^(dear (seller|customer|team)|hi team|hello( team)?)[,!.]?\s*/i, '').replace(/^greetings from \w+[.!]?\s*/i, '').replace(/\s+/g, ' ').trim();
+		return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+	};
+	let showAll = $state<string | null>(null);
+	async function seen(t: TicketSummary) {
+		if (busy) return;
+		const b = await post('/api/tickets/seen', { courier: t.courier, ticket_ref: t.ref });
+		if (b) await invalidateAll();
+	}
+	function addOther(o: { courier: DeskCourier; ticketNo: string; awbs: string[] }) {
+		sheetN += 1;
+		sheet = { prefill: o.awbs.join('\n'), ref: o.ticketNo, courier: o.courier, n: sheetN };
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
 </script>
 
 <svelte:head><title>Tickets · DRC</title></svelte:head>
@@ -180,23 +198,59 @@
 								t.closedN && t.openN + t.approvedN ? `${t.closedN} closed` : ''
 							].filter(Boolean).join(' · ')}{#if t.value}{' · '}<b class="money">{inr(t.value)}</b> open{/if}
 						</span>
+						{#if t.mail?.lastIn}
+							{@const k = KIND_LABEL[t.mail.lastIn.kind]}
+							<span class="r3 small"><span class="pill p-{k.tone}">{k.label}</span> <span class="muted nw">{whenShort(t.mail.lastIn.received_at)}:</span> {gist(t.mail.lastIn)}</span>
+						{/if}
 					</button>
 
 					{#if isOpen}
 						<div class="detail">
+							{#if t.state === 'reply_now' && t.mail?.lastIn}
+								{@const m = t.mail.lastIn}
+								<div class="ask">
+									<p class="small">
+										{#if m.kind === 'closed'}<b>{COURIER[t.courier]} closed this ticket on {whenShort(m.received_at)} because nobody replied.</b> Reply on the email to reopen it.
+										{:else if m.kind === 'rejected'}<b>{COURIER[t.courier]} rejected it.</b> You can reopen with reasons and proof until {whenShort(t.mail.replyBy ? new Date(t.mail.replyBy).toISOString() : null)}.
+										{:else}<b>{COURIER[t.courier]} is waiting for your answer</b>{t.mail.replyBy ? ` (by ${whenShort(new Date(t.mail.replyBy).toISOString())})` : ''}. If nobody replies, the ticket closes.{/if}
+									</p>
+									<a class="b2 solid" href={gmailLink(m.thread_id)} target="_blank" rel="noopener">Reply in Gmail ↗</a>
+								</div>
+							{/if}
 							<ul class="parcels">
 								{#each t.parcels as p (p.claimId)}
 									{@const s = parcelStatus(p)}
 									<li class:dim={!p.open}>
 										<a class="who" href={rtoHref(p.rtoId, '/tickets')}><b>{p.label}</b> <span class="mono small muted">{p.awb}</span></a>
-										<span class="small muted rsn">{reasonWord(p.reason)} · {p.carrier}</span>
+										<span class="small muted rsn">{reasonWord(p.reason)} · {p.carrier}{#if t.mail?.awbStatus[p.awb.toUpperCase()]}{@const a = t.mail.awbStatus[p.awb.toUpperCase()]}<span class="cs cs-{a.tone}">{COURIER[t.courier]}: {a.status}</span>{/if}</span>
 										<span class="pill p-{statusTone(s)}">{s}</span>
 										<b class="money small amt">{inr(p.amount)}</b>
 									</li>
 								{/each}
 							</ul>
 
+							{#if t.mail?.messages.length}
+								{@const msgs = showAll === t.key ? t.mail.messages : t.mail.messages.slice(0, 3)}
+								{@const lastOutAt = t.mail.messages.find((x) => x.direction === 'out')?.received_at ?? ''}
+								<div class="mails">
+									<div class="mh small"><b>Emails</b><span class="muted">admin@dropy.in · newest first</span></div>
+									{#each msgs as m (m.gmail_id)}
+										{@const k = KIND_LABEL[m.kind]}
+										<div class="mail" class:out={m.direction === 'out'} class:new={m.direction === 'in' && !m.seen_at && m.kind !== 'ack' && m.received_at > lastOutAt}>
+											<div class="ml small">
+												<span class="pill p-{k.tone}">{k.label}</span>
+												<span class="muted">{whenShort(m.received_at)} · {m.direction === 'out' ? 'Team Dropy' : m.sender ?? COURIER[t.courier]}</span>
+												<a class="gm" href={gmailLink(m.thread_id)} target="_blank" rel="noopener">Gmail ↗</a>
+											</div>
+											<p class="mb small">{m.body}</p>
+										</div>
+									{/each}
+									{#if t.mail.messages.length > 3}<button class="b2 sm" onclick={() => (showAll = showAll === t.key ? null : t.key)}>{showAll === t.key ? 'Show fewer' : `Show all ${t.mail.messages.length}`}</button>{/if}
+								</div>
+							{/if}
+
 							<div class="acts">
+								{#if t.mail?.unseen}<button class="b2" onclick={() => seen(t)} disabled={busy}>Mark read</button>{/if}
 								{#if hasLive(t) || t.approvedN}
 									<button class="b2" onclick={() => copyFollow(t)}>{copiedKey === t.key ? 'Copied' : 'Copy follow-up'}</button>
 									<button class="b2" onclick={() => follow(t)} disabled={busy}>Log follow-up</button>
@@ -229,6 +283,25 @@
 				</p>
 			{/each}
 		</div>
+
+		{#if data.others.length && (filter === 'open' || filter === 'all')}
+			<section class="others">
+				<h2 class="sec">In email, not in DRC yet <span>{data.others.length}</span></h2>
+				<p class="small muted lead">Courier tickets in admin@dropy.in that name our parcels but have no ticket number in DRC. Add them so DRC tracks the replies.</p>
+				{#each data.others as o (o.key)}
+					{@const k = KIND_LABEL[o.kind]}
+					<div class="card oth">
+						<div class="r1"><b class="ref">#{o.ticketNo}</b><span class="pill p-mute">{COURIER[o.courier]}</span><span class="pill p-{k.tone}">{k.label}</span></div>
+						<span class="small muted">{[o.labels.join(', '), `${o.awbs.length} parcel${o.awbs.length === 1 ? '' : 's'}`, `last email ${whenShort(o.lastAt)}`].join(' · ')}</span>
+						{#if o.gist}<span class="small">{o.gist.length > 180 ? `${o.gist.slice(0, 179)}…` : o.gist}</span>{/if}
+						<div class="acts">
+							<button class="b2" onclick={() => addOther(o)}>Add to DRC</button>
+							<a class="b2" href={gmailLink(o.threadId)} target="_blank" rel="noopener">Open in Gmail ↗</a>
+						</div>
+					</div>
+				{/each}
+			</section>
+		{/if}
 	</main>
 </div>
 <BottomNav active="claims" />
@@ -274,6 +347,29 @@
 	.seg button.on { background: var(--ink); color: #fff; }
 	.err { margin: 0; color: var(--bad); font-weight: 600; }
 	.empty { margin: 0; }
+	.r3 { display: block; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
+	.r3 .pill { margin-right: 2px; }
+	.nw { white-space: nowrap; }
+	.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--bad-soft); }
+	.ask p { margin: 0; flex: 1 1 260px; }
+	.b2.solid { background: var(--acc); color: var(--acc-ink); text-decoration: none; }
+	a.b2 { text-decoration: none; }
+	.b2.sm { height: 32px; padding: 0 12px; font-size: 12.5px; align-self: flex-start; }
+	.cs { margin-left: 6px; font-weight: 600; }
+	.cs-bad { color: var(--bad); }
+	.cs-ok { color: var(--ok); }
+	.cs-warn { color: var(--warn); }
+	.mails { display: flex; flex-direction: column; gap: 8px; }
+	.mh { display: flex; align-items: baseline; gap: 8px; }
+	.mail { padding: 10px 12px; border-radius: 12px; background: var(--sunk); border: 1px solid transparent; }
+	.mail.out { background: var(--surface); border-color: var(--line); }
+	.mail.new { border-color: var(--acc); background: var(--acc-soft); }
+	.ml { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.gm { margin-left: auto; font-weight: 700; color: var(--acc); text-decoration: none; }
+	.mb { margin: 6px 0 0; white-space: pre-line; max-height: 14em; overflow: auto; overflow-wrap: anywhere; line-height: 1.45; }
+	.others { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+	.others .sec { margin: 0; }
+	.oth { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
 	@media (min-width: 1024px) {
 		.parcels li { grid-template-columns: minmax(180px, 1.2fr) minmax(0, 1fr) auto 90px; grid-template-areas: 'who rsn st amt'; }
 		.parcels .pill { justify-self: start; }

@@ -8,6 +8,72 @@ import {
 	type DeskClaim, type DeskCourier, type PlanRow
 } from '#lib/ticket-desk.ts';
 import type { Rto } from '#lib/dashboard.ts';
+import { ticketNoOfRef, type MailKind, type MailRow } from '#lib/ticket-mail.ts';
+import { markSeen } from './ticket-mail.ts';
+
+const MAIL_COLS = 'gmail_id, thread_id, courier, ticket_no, direction, sender, subject, received_at, body, kind, awb_rows, awbs, reply_by, seen_at';
+const DAY = 86_400_000;
+
+/** A courier ticket seen in admin@dropy.in that is not on any DRC claim yet, but names DRC parcels. */
+export interface OtherTicket {
+	key: string;
+	courier: 'velocity' | 'shiprocket';
+	ticketNo: string;
+	threadId: string;
+	subject: string | null;
+	lastAt: string;
+	awbs: string[]; // the DRC parcels it names
+	labels: string[]; // '#5942'
+	kind: MailKind; // latest inbound email
+	gist: string; // its first words
+}
+
+async function mailFor(nos: string[]): Promise<MailRow[]> {
+	const out: MailRow[] = [];
+	for (let i = 0; i < nos.length; i += 300) {
+		const { data, error: e } = await db().from('ticket_mail').select(MAIL_COLS).in('ticket_no', nos.slice(i, i + 300)).order('received_at', { ascending: false }).limit(4000);
+		if (e) throw new Error(`ticket_mail: ${e.message}`);
+		out.push(...((data ?? []) as unknown as MailRow[]));
+	}
+	return out;
+}
+
+/** Courier tickets in email (last 21 days) that DRC does not know, when they name a DRC parcel. */
+async function otherTickets(known: Set<string>, now: number): Promise<OtherTicket[]> {
+	const { data, error: e } = await db().from('ticket_mail').select('gmail_id, thread_id, courier, ticket_no, subject, received_at, awbs, kind')
+		.eq('direction', 'in').not('ticket_no', 'is', null).gte('received_at', new Date(now - 21 * DAY).toISOString()).order('received_at', { ascending: false }).limit(2000);
+	if (e) throw new Error(`ticket_mail: ${e.message}`);
+	const groups = new Map<string, OtherTicket & { all: Set<string> }>();
+	const lastId = new Map<string, string>(); // group → gmail_id of its newest email
+	for (const m of (data ?? []) as { gmail_id: string; thread_id: string; courier: 'velocity' | 'shiprocket'; ticket_no: string; subject: string | null; received_at: string; awbs: string[] | null; kind: MailKind }[]) {
+		const key = `${m.courier}|${m.ticket_no}`;
+		if (known.has(key)) continue;
+		let g = groups.get(key);
+		if (!g) {
+			groups.set(key, (g = { key, courier: m.courier, ticketNo: m.ticket_no, threadId: m.thread_id, subject: m.subject, lastAt: m.received_at, awbs: [], labels: [], kind: m.kind, gist: '', all: new Set() }));
+			lastId.set(key, m.gmail_id);
+		}
+		for (const a of m.awbs ?? []) g.all.add(a);
+	}
+	const every = [...new Set([...groups.values()].flatMap((g) => [...g.all]))];
+	if (!every.length) return [];
+	const hit = new Map<string, string>();
+	for (let i = 0; i < every.length; i += 300) {
+		const { data: r, error: e2 } = await db().from('rtos').select('forward_awb, order_no').in('forward_awb', every.slice(i, i + 300));
+		if (e2) throw new Error(`rtos: ${e2.message}`);
+		for (const x of r ?? []) hit.set(String(x.forward_awb).toUpperCase(), `#${x.order_no}`);
+	}
+	const out = [...groups.values()]
+		.map(({ all, ...g }) => ({ ...g, awbs: [...all].filter((a) => hit.has(a)), labels: [...all].filter((a) => hit.has(a)).map((a) => hit.get(a)!) }))
+		.filter((g) => g.awbs.length)
+		.slice(0, 30);
+	if (out.length) {
+		const { data: b } = await db().from('ticket_mail').select('gmail_id, body').in('gmail_id', out.map((g) => lastId.get(g.key)!));
+		const body = new Map((b ?? []).map((x) => [x.gmail_id as string, String(x.body ?? '')]));
+		for (const g of out) g.gist = (body.get(lastId.get(g.key)!) ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
+	}
+	return out;
+}
 
 const RTO_COLS =
 	'id, courier, carrier_name, order_no, order_name, forward_awb, rto_awb, scanned_code, payment_mode, order_value, customer_name, customer_phone10, ' +
@@ -24,9 +90,13 @@ export async function loadDesk() {
 	const [c, s] = await Promise.all([db().from('claims').select(CLAIM_COLS).not('ticket_ref', 'is', null).limit(2000), settings()]);
 	if (c.error) throw new Error(`claims: ${c.error.message}`);
 	const claims = (c.data ?? []) as unknown as DeskClaim[];
-	const rtos = await rtosByIds([...new Set(claims.map((x) => x.rto_id))]);
 	const now = Date.now();
-	return { tickets: buildTicketDesk(claims, rtos, s.rules, now), followHours: s.rules.followHours, now };
+	const nos = [...new Set(claims.map((x) => ticketNoOfRef(x.ticket_ref)).filter(Boolean))];
+	const [rtos, mail] = await Promise.all([rtosByIds([...new Set(claims.map((x) => x.rto_id))]), mailFor(nos)]);
+	const tickets = buildTicketDesk(claims, rtos, s.rules, now, mail);
+	for (const t of tickets) if (t.mail) t.mail.messages = t.mail.messages.slice(0, 12); // page weight
+	const others = await otherTickets(new Set(tickets.map((t) => `${t.courier}|${ticketNoOfRef(t.ref)}`)), now);
+	return { tickets, others, followHours: s.rules.followHours, now };
 }
 
 /** Pasted order nos / AWBs → what DRC will do with each parcel. {text, courier?, ticket_ref?} → {courier, rows, notFound, subject, body} */
@@ -98,6 +168,7 @@ export async function followTicket(raw: unknown) {
 	if (!ref || !courier) error(400, 'Ticket and courier are needed');
 	const { data, error: e } = await db().rpc('ticket_follow_up', { p_args: { ticket_ref: ref, courier } });
 	if (e) fail(e.message);
+	await markSeen(courier!, ticketNoOfRef(ref));
 	return data as { event_id: number; n: number; ticket_ref: string };
 }
 
@@ -111,5 +182,6 @@ export async function closeTicket(raw: unknown) {
 	const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : '';
 	const { data, error: e } = await db().rpc('ticket_close', { p_args: { ticket_ref: ref, courier, result, note } });
 	if (e) fail(e.message);
+	await markSeen(courier!, ticketNoOfRef(ref));
 	return data as { event_id: number | null; n: number; skipped_paid: number; parcels_closed: number; ticket_ref: string };
 }

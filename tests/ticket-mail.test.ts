@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseMail, mailState, ticketNoOf, replyText, awbRows, kindOf, type MailRow } from '../src/lib/ticket-mail.ts';
+
+// shapes copied from real admin@dropy.in mails (9 Dec 2026), trimmed
+const VEL_TAG = (n: string) => `<span title="fd_tkt_identifier" style='font-size:0px'>${n}:3889684</span>`;
+const SR_TAG = (n: string) => `<span title="os_tkt_identifier" data-ticket-id="NA-ID:[#${n}#]" style="font-size: 0px;"></span>`;
+const velAck = {
+	id: 'm1', thread_id: 't1', date: '2026-12-05T16:41:10Z', from: 'Velocity Shipping Email <support.shipping@velocity.in>', to: 'admin@dropy.in',
+	subject: 'Re: POD Dispute — Mark Delivered But Not Delivered(MDND) — RTO delivered but not received; POD/lost settlement',
+	text: ' Dear Customer, Thank you for reaching out to us. We have received your email. However, our team is currently unavailable due to non-working hours / holidays. Regards, Customer Support Team Velocity Shipping\n\n                            On\n\n                            Sat, 5 Dec at 10:11 PM\n\n , Admin <admin@dropy.in> wrote:\n\n Issue: RTO delivered but not received 7D144207421',
+	html: `<div>Dear Customer…</div>${VEL_TAG('128281')}`
+};
+const velTable = {
+	id: 'm2', thread_id: 't1', date: '2026-12-07T05:10:00Z', from: 'Velocity Shipping Email <support.shipping@velocity.in>',
+	subject: velAck.subject,
+	text: 'Dear Seller, We have reviewed the shipment(s) shared on this ticket. The current status of each AWB, with the reason, is below. AWBCurrent StatusUpdate / Reason In progress (4 AWBs) 7D144179895 In progress Being raised with DTDC Summary: 4 AWBs – In progress. Regards, Neha Sharma Velocity Shipping — Customer Support',
+	html: `<table><thead><tr><th>AWB</th><th>Current Status</th><th>Update / Reason</th></tr></thead><tbody>
+<tr><td colspan="3">In progress (4 AWBs)</td></tr>
+<tr><td style="x">7D144179895</td><td>In progress</td><td>Being raised with DTDC</td></tr>
+<tr><td>7D144207421</td><td>In progress</td><td>Being raised with DTDC</td></tr></tbody></table>${VEL_TAG('128281')}`
+};
+const velRejected = {
+	id: 'm3', thread_id: 't2', date: '2026-11-03T10:47:00Z', from: 'Velocity Shipping Email <support.shipping@velocity.in>', subject: 'Re: [#115678]',
+	text: 'Dear Seller, Please find the current status of the POD cases raised. For the cases with the remark “Rejected | Beyond TAT,” … AWB Operation Remarks 7D139886863 Rejected | Beyond TAT In view of the above, we will be considering this matter as resolved from our end. If you are not satisfied with the resolution provided, please reopen the ticket within 48 hours with valid reasons and proof. Regards, Barnali Maiti \n\n                            On\n\n                            Thu, 29 Oct at 11:52 AM\n\n , Velocity wrote: Dear Seller, We have escalated this case',
+	html: `<table><tr><td>AWB</td><td>Operation Remarks</td></tr><tr><td>7D139886863</td><td>Rejected | Beyond TAT</td></tr><tr><td>7D140807659</td><td>Rejected | Beyond TAT</td></tr></table>`
+};
+const velProgressNoTable = {
+	id: 'm4', thread_id: 't2', date: '2026-10-29T06:22:48Z', from: 'support.shipping@velocity.in', subject: 'Re: [#115678]',
+	text: 'Dear Seller, We have escalated this case to the courier partner for POD Verification of shipment 7D139886863. Kindly allow us 7-10 working days for any closure update. Please note, we have received this concern after 48 hours from the time of delivery and this may lead to dispute rejection.',
+	html: '<div>…</div>'
+};
+const srAck = {
+	id: 's1', thread_id: 'st', date: '2026-12-05T17:17:11Z', from: 'support@shiprocket.com', subject: 'DELIVERY DISPUTE ESCALATION - AWB 153508464163655',
+	text: 'Dear Seller,\n\nWe would like to acknowledge that we have received your request and a ticket with ID 10296299 has been created.',
+	html: `<div>…<strong>10296299</strong></div>${SR_TAG('10296299')}`
+};
+const srAsk = {
+	id: 's2', thread_id: 'st', date: '2026-12-06T04:26:12Z', from: 'support@shiprocket.com', subject: srAck.subject,
+	text: 'Dear Seller,\n\nGreetings from Shiprocket.\n\nTo help us proceed with the investigation, we request you to kindly share the below details within 24 hours:\n\n1) Unboxing video of the RTO delivered shipment with the AWB/shipping label clearly visible.',
+	html: SR_TAG('10296299')
+};
+const srClosed = {
+	id: 's3', thread_id: 'st', date: '2026-12-09T06:21:36Z', from: 'support@shiprocket.com', subject: srAck.subject,
+	text: 'Dear Seller,\n\nAs we have not received a response from you regarding support ticket 10296299, we are proceeding to close this ticket.',
+	html: SR_TAG('10296299')
+};
+const srSurvey = { ...srClosed, id: 's4', text: 'SHIPROCKET Hi Dropy India, Thanks for reaching out to us! We hope we were able to help you out' };
+const ours = {
+	id: 'o1', thread_id: 'st', date: '2026-12-09T14:00:00Z', from: 'Dropy India <admin@dropy.in>', to: 'support@shiprocket.com', subject: 'Re: ' + srAck.subject,
+	text: "Hi Team,\n\nPlease reopen ticket 10296299.\n\nTeam Dropy | Dropy.in | support@dropy.in\n\nOn Wed, 9 Dec 2026 at 11:51, <support@shiprocket.com> wrote:\n\n> Dear Seller,", html: ''
+};
+
+test('ticket no.: hidden Freshdesk / Shiprocket tag, subject, text', () => {
+	assert.equal(ticketNoOf(velAck), '128281');
+	assert.equal(ticketNoOf(srAsk), '10296299');
+	assert.equal(ticketNoOf({ subject: 'Re: [#115678]', html: '', text: '' }), '115678');
+	assert.equal(ticketNoOf({ subject: 'x', html: '', text: 'regarding your support ticket 10546698 is awaiting' }), '10546698');
+	assert.equal(ticketNoOf({ subject: 'NDR — AWB 7D144204681', html: '', text: 'Reattempt delivery' }), null);
+});
+
+test('reply text: quoted history cut, spaces squeezed', () => {
+	assert.equal(replyText(velAck.text).endsWith('Velocity Shipping'), true);
+	assert.doesNotMatch(replyText(velAck.text), /Admin|7D144207421/);
+	assert.equal(replyText(ours.text), 'Hi Team,\n\nPlease reopen ticket 10296299.\n\nTeam Dropy | Dropy.in | support@dropy.in');
+});
+
+test('awbs: every AWB in the mail, quoted part too, never the ticket no.', () => {
+	assert.deepEqual(parseMail(velAck)!.awbs, ['7D144207421']);
+	assert.deepEqual(parseMail(srAck)!.awbs, ['153508464163655']);
+	assert.deepEqual(parseMail(velTable)!.awbs, ['7D144179895', '7D144207421']);
+});
+
+test('AWB table rows with tone', () => {
+	assert.deepEqual(awbRows(velTable.html), [
+		{ awb: '7D144179895', status: 'In progress · Being raised with DTDC', tone: 'warn' },
+		{ awb: '7D144207421', status: 'In progress · Being raised with DTDC', tone: 'warn' }
+	]);
+	assert.deepEqual(awbRows(velRejected.html).map((r) => r.tone), ['bad', 'bad']);
+});
+
+test('kinds', () => {
+	const k = (m: typeof velAck) => parseMail(m)!.kind;
+	assert.equal(k(velAck), 'ack');
+	assert.equal(k(velTable), 'in_progress');
+	assert.equal(k(velRejected), 'rejected');
+	assert.equal(k(velProgressNoTable), 'in_progress', '"may lead to dispute rejection" is not a rejection');
+	assert.equal(k(srAck), 'ack');
+	assert.equal(k(srAsk), 'needs_reply');
+	assert.equal(k(srClosed), 'closed');
+	assert.equal(parseMail(ours)!.kind, 'ours');
+	assert.equal(parseMail(ours)!.direction, 'out');
+	assert.equal(parseMail(ours)!.courier, 'shiprocket');
+	assert.equal(parseMail(srSurvey), null, 'surveys skipped');
+	assert.equal(parseMail({ ...velAck, from: 'someone@gmail.com' }), null, 'not a courier');
+	assert.equal(kindOf('Your claims have been approved.', []), 'approved');
+});
+
+test('deadlines: reopen window and share-within', () => {
+	assert.equal(parseMail(velRejected)!.reply_by, '2026-11-05T10:47:00.000Z');
+	assert.equal(parseMail(srAsk)!.reply_by, '2026-12-07T04:26:12.000Z');
+	assert.equal(parseMail(velTable)!.reply_by, null);
+});
+
+test('mailState: needs reply until we answer, closed by courier, unseen, latest status per AWB', () => {
+	const rows = [srAck, srAsk, srClosed].map((m) => parseMail(m)!) as MailRow[];
+	const now = Date.parse('2026-12-09T12:00:00Z');
+	let s = mailState(rows, now);
+	assert.equal(s.lastIn!.kind, 'closed');
+	assert.equal(s.needsReply, true);
+	assert.equal(s.unseen, 2, 'auto-ack not counted');
+	s = mailState([...rows, parseMail(ours)! as MailRow], now);
+	assert.equal(s.answered, true);
+	assert.equal(s.needsReply, false);
+	assert.equal(s.messages[0].kind, 'ours', 'newest first');
+
+	const v = [velProgressNoTable, velRejected].map((m) => parseMail(m)!) as MailRow[];
+	assert.equal(mailState(v, Date.parse('2026-11-04T12:00:00Z')).needsReply, true, 'rejected, reopen window open');
+	assert.equal(mailState(v, Date.parse('2026-11-04T12:00:00Z')).replyBy, Date.parse('2026-11-05T10:47:00Z'));
+	assert.equal(mailState(v, Date.parse('2026-11-06T12:00:00Z')).needsReply, false, 'window passed: nothing to answer');
+	const t = mailState([velTable, velRejected].map((m) => parseMail(m)!) as MailRow[], Date.parse('2026-12-08T00:00:00Z'));
+	assert.equal(t.awbStatus['7D144179895'].tone, 'warn');
+	assert.equal(t.awbStatus['7D139886863'].status, 'Rejected | Beyond TAT');
+	assert.equal(mailState(v.map((r) => ({ ...r, seen_at: '2026-11-04T00:00:00Z' })), 0).unseen, 0);
+});
+
+test('a request for proof wins over an in-progress table', () => {
+	const rows = awbRows('<table><tr><td>7D144222239</td><td>Rejected | POD available</td></tr><tr><td>7D144178483</td><td>In progress</td></tr></table>');
+	assert.equal(kindOf('Dear Seller, kindly share the warehouse CCTV footage within 24 hours so we can dispute the POD.', rows), 'needs_reply');
+	assert.equal(kindOf('Dear Seller, please find the status below.', rows), 'in_progress');
+});
+
+test('our later email counts as reading theirs', () => {
+	const now = Date.parse('2026-12-09T15:00:00Z');
+	const rows = [velTable, { ...ours, id: 'o9', thread_id: 't1', to: 'support.shipping@velocity.in', date: '2026-12-09T05:00:00Z' }]
+		.map(parseMail).filter((r): r is MailRow => r !== null);
+	const st = mailState(rows, now);
+	assert.equal(st.answered, true);
+	assert.equal(st.unseen, 0);
+	assert.equal(st.needsReply, false);
+});

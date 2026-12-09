@@ -3,6 +3,7 @@
 import { DAY, num, orderLabel, isNonDropy, lastMove, eventText, type Rto, type Rules } from './dashboard.ts';
 import { dateLong, dateTimeLong, carrierShort, claimReasonLabel, placeText } from './claims.ts';
 import { cleanTicketRef } from './tickets.ts';
+import { mailState, ticketNoOfRef, type MailRow, type TicketMailState } from './ticket-mail.ts';
 
 export type DeskCourier = 'velocity' | 'shiprocket';
 export const COURIERS: DeskCourier[] = ['velocity', 'shiprocket'];
@@ -227,7 +228,7 @@ export interface TicketParcel {
 	raisedAt: string | null;
 }
 
-export type TicketState = 'follow_now' | 'waiting' | 'credit_due' | 'closed';
+export type TicketState = 'reply_now' | 'replied' | 'follow_now' | 'waiting' | 'credit_due' | 'closed';
 
 export interface TicketSummary {
 	key: string; // 'velocity|#129615'
@@ -245,11 +246,15 @@ export interface TicketSummary {
 	followUps: number;
 	nextFollowAt: number | null;
 	state: TicketState;
+	/** the courier's emails on this ticket (admin@dropy.in), null when none came in yet */
+	mail: TicketMailState | null;
 }
 
-const STATE_ORDER: Record<TicketState, number> = { follow_now: 0, waiting: 1, credit_due: 2, closed: 3 };
+const STATE_ORDER: Record<TicketState, number> = { reply_now: 0, replied: 1, follow_now: 2, waiting: 3, credit_due: 4, closed: 5 };
 
-export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, now: number): TicketSummary[] {
+export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, now: number, mail: MailRow[] = []): TicketSummary[] {
+	const mailBy = new Map<string, MailRow[]>();
+	for (const m of mail) if (m.ticket_no) mailBy.set(`${m.courier}|${m.ticket_no}`, [...(mailBy.get(`${m.courier}|${m.ticket_no}`) ?? []), m]);
 	const byId = new Map(rtos.map((r) => [r.id, r]));
 	const groups = new Map<string, TicketSummary>();
 	for (const c of claims) {
@@ -259,7 +264,7 @@ export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, 
 		if (!g) {
 			g = {
 				key, courier: c.courier, ref: c.ticket_ref, url: c.ticket_url ?? null, parcels: [], openN: 0, approvedN: 0, closedN: 0, value: 0,
-				raisedAt: null, lastFollowAt: null, followUps: 0, nextFollowAt: null, state: 'closed'
+				raisedAt: null, lastFollowAt: null, followUps: 0, nextFollowAt: null, state: 'closed', mail: null
 			};
 			groups.set(key, g);
 		}
@@ -291,7 +296,18 @@ export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, 
 	const out = [...groups.values()];
 	for (const g of out) {
 		if (!g.raisedAt) g.raisedAt = claims.filter((c) => `${c.courier}|${c.ticket_ref}` === g.key).map((c) => c.raised_at ?? '').filter(Boolean).sort()[0] ?? null;
-		g.state = g.openN ? (g.nextFollowAt !== null && g.nextFollowAt <= now ? 'follow_now' : 'waiting') : g.approvedN ? 'credit_due' : 'closed';
+		const m = mailBy.get(`${g.courier}|${ticketNoOfRef(g.ref)}`);
+		g.mail = m?.length ? mailState(m, now) : null;
+		// the latest email either way (their reply, or ours sent from Gmail) restarts the follow-up clock
+		const lastMail = g.mail?.messages.find((r) => r.kind !== 'ack');
+		const lastAt = lastMail ? Date.parse(lastMail.received_at) : null;
+		if (g.openN && lastAt !== null && g.nextFollowAt !== null && lastAt + rules.followHours * HOUR > g.nextFollowAt) g.nextFollowAt = lastAt + rules.followHours * HOUR;
+		const live = g.openN > 0 || g.approvedN > 0;
+		g.state =
+			live && g.mail?.needsReply ? 'reply_now'
+			: live && g.mail?.unseen ? 'replied'
+			: g.openN ? (g.nextFollowAt !== null && g.nextFollowAt <= now ? 'follow_now' : 'waiting')
+			: g.approvedN ? 'credit_due' : 'closed';
 		g.parcels.sort((a, b) => Number(b.open) - Number(a.open) || b.amount - a.amount);
 	}
 	return out.sort(
@@ -300,7 +316,17 @@ export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, 
 }
 
 export function ticketStateLabel(t: TicketSummary, now: number): { label: string; tone: 'bad' | 'warn' | 'ok' | 'mute' } {
+	const who = t.courier === 'velocity' ? 'Velocity' : 'Shiprocket';
 	switch (t.state) {
+		case 'reply_now': {
+			const k = t.mail?.lastIn?.kind;
+			if (k === 'closed') return { label: `Closed by ${who}: reopen`, tone: 'bad' };
+			const by = t.mail?.replyBy ?? null;
+			const h = by === null ? null : Math.max(0, Math.floor((by - now) / HOUR));
+			return { label: h === null ? 'Reply needed' : h < 1 ? 'Reply within the hour' : `Reply in ${h}h`, tone: 'bad' };
+		}
+		case 'replied':
+			return { label: `${who} replied`, tone: 'warn' };
 		case 'follow_now':
 			return { label: 'Follow up now', tone: 'bad' };
 		case 'waiting': {
