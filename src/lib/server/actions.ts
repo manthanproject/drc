@@ -58,7 +58,11 @@ const MESSAGES: Record<string, [number, string]> = {
 	DRC_NOT_UNKNOWN: [409, 'This parcel is matched to an order now. Refresh the page'],
 	DRC_UNKNOWN_NOT_TODAY: [409, "Only an unknown parcel saved today can be deleted"],
 	DRC_FWD_ORDER_AWB: [400, 'Type the order no. and the AWB'],
-	DRC_FWD_AWB_EXISTS: [409, 'This AWB is already in DRC (an RTO or an earlier delivery claim). Open it there']
+	DRC_FWD_AWB_EXISTS: [409, 'This AWB is already in DRC (an RTO or an earlier delivery claim). Open it there'],
+	DRC_TOO_MANY: [400, 'Up to 100 parcels per ticket'],
+	DRC_TICKET_NOT_FOUND: [404, 'No open claim on this ticket. Refresh the page'],
+	DRC_BAD_RESULT: [400, 'Pick Rejected or Written off'],
+	DRC_TICKET_NOT_ELIGIBLE: [409, 'One of these parcels cannot go on a ticket (scanned in or closed). Press Check again']
 };
 
 export function fail(message: string): never {

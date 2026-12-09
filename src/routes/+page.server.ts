@@ -3,6 +3,7 @@ import { scannedToday } from '#lib/server/today.ts';
 import { db } from '#lib/server/supabase.ts';
 import { buildDashboard, syncState, shiprocketWarning, num } from '#lib/dashboard.ts';
 import { moneyReminder } from '#lib/money.ts';
+import { buildTat } from '#lib/tat.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders }) => {
@@ -40,5 +41,7 @@ export const load: PageServerLoad = async ({ setHeaders }) => {
 	const returns = { arrived: retStages.filter((x) => x === 'awaiting_receipt').length, coming: retStages.filter((x) => x !== 'awaiting_receipt').length };
 	const sl = sheet.data?.value as { ok?: boolean; counts?: { decide?: number; onlySheet?: number } } | undefined;
 	const sheetCheck = { decide: sl?.counts?.decide ?? 0, failed: sl?.ok === false };
-	return { d, rules: s.rules, sync: syncState(s.lastSync, s.now), today, refunds, srWarn, money, returns, sheetCheck };
+	// TAT board: what must be raised before the courier's 48 h window closes
+	const tat = buildTat(s.rtos, s.claims, s.rules, s.now);
+	return { tat, tatNow: s.now, windowH: s.rules.windowDays * 24, d, rules: s.rules, sync: syncState(s.lastSync, s.now), today, refunds, srWarn, money, returns, sheetCheck };
 };

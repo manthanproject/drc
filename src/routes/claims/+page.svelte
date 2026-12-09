@@ -167,6 +167,7 @@
 			<a class="mlink small" href="/money">Money check →</a>
 			{#if ticketN}<span class="pill p-warn">{ticketN} for a ticket · {inr(ticketValue)}</span>{/if}
 			<button class="fwdbtn" onclick={() => { fwdOpen = !fwdOpen; fwdDone = ''; }}>+ Delivery claim</button>
+			<a class="fwdbtn deskbtn" href="/tickets">Tickets</a>
 		</div>
 		<p class="lead muted">Every claim ready to paste into Velocity. Raise one, mark it raised, the next one opens.</p>
 		{#if fwdOpen}<ForwardClaimForm onsaved={fwdSaved} oncancel={() => (fwdOpen = false)} />{/if}
@@ -267,6 +268,7 @@
 	.lead { margin: 4px 0 14px; font-size: 14px; }
 	.mlink { color: var(--acc); font-weight: 700; margin-left: auto; }
 	.fwdbtn { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--acc); background: var(--surface); color: var(--acc); font-weight: 700; font-size: 13px; cursor: pointer; }
+	.deskbtn { display: inline-flex; align-items: center; }
 	.okline { color: var(--ok); font-weight: 600; font-size: 13.5px; margin: 0 0 12px; }
 	.undo { margin-bottom: 12px; }
 	.cols { display: flex; flex-direction: column; gap: 16px; }

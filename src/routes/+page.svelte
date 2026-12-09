@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import ActionTable from '#lib/components/ActionTable.svelte';
+	import TatBoard from '#lib/components/TatBoard.svelte';
 	import { rtoHref } from '#lib/scan.ts';
 	import { inr } from '#lib/dashboard.ts';
 	import type { PageProps } from './$types';
@@ -58,6 +59,8 @@
 			{#if data.srWarn}<p class="srwarn" role="alert">{data.srWarn}</p>{/if}
 			{#if data.money}<a class="moneyrem" href="/money"><span>{data.money.text}</span><b>{data.money.action} →</b></a>{/if}
 		</section>
+
+		{#if data.tat.rows.length || data.tat.missed.n}<div class="tatwrap"><TatBoard tat={data.tat} now={data.tatNow} windowH={data.windowH} /></div>{/if}
 
 		<div class="tiles">
 			<a class="tile" href="/rtos?f=awaiting">
@@ -206,7 +209,8 @@
 
 	/* PC: hero + 4 tiles on top, Needs action table left, shortcuts + Scanned today right */
 	@media (min-width: 1024px) {
-		.home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: 'hero hero' 'tiles tiles' 'list side'; gap: 18px; align-items: start; }
+		.home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: 'hero hero' 'tat tat' 'tiles tiles' 'list side'; gap: 18px; align-items: start; }
+		.tatwrap { grid-area: tat; min-width: 0; }
 		.hero { grid-area: hero; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'n bar open'; gap: 36px; padding: 26px 32px; border-radius: 32px; }
 		.big { font-size: 116px; }
 		.tiles { grid-area: tiles; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
