@@ -19,7 +19,7 @@ test('every reason maps to a Velocity dispute type (same mapping as create_rto_c
 
 test('remarks: order, AWB, delivered date, finding, items, links, value', () => {
 	const t = claimRemarks({
-		order_no: '3379', forward_awb: '7D139889794', order_value: '3100.4', rto_delivered_at: '2026-10-03T20:30:00Z', received_at: '2026-10-06T06:00:00Z',
+		order_no: '3379', forward_awb: '7D139889794', order_value: '3100.4', rto_delivered_at: '2026-10-03T20:30:00Z', received_at: '2026-10-05T06:00:00Z',
 		reason: 'wrong', items: [{ title: 'Cream  A ', qty: 1 }, { title: 'Serum B', qty: 2 }],
 		links: { packing: 'https://p', unboxing: 'https://u', folder: 'https://f' }
 	});

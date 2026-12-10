@@ -106,3 +106,18 @@ test('claim text for a customer return names the return pickup and return AWB', 
 	const rto = claimRemarks({ order_no: '5301', forward_awb: 'X', order_value: 1, rto_delivered_at: null, received_at: '2026-10-11T10:00:00Z', reason: 'damaged', items: [], links: {} });
 	assert.match(rto, /^RTO for order #Dropy-5301 \(AWB X\)/);
 });
+
+test('claim text says when a parcel reached us days after the courier marked it delivered', async () => {
+	const { claimRemarks, shiprocketRemarks, lateArrival } = await import('../src/lib/claims.ts');
+	const base = { order_no: '5527', forward_awb: '7D144207421', order_value: 5710, rto_delivered_at: '2026-12-03T16:00:00Z', reason: 'wrong' as const, items: [], links: {} };
+	const now = Date.parse('2026-12-10T08:00:00Z');
+	const t = claimRemarks({ ...base, received_at: '2026-12-10T06:30:00Z', now });
+	assert.match(t, /^RTO for order #Dropy-5527 \(AWB 7D144207421\) was marked delivered back to our warehouse on 3 Dec 2026, but it physically reached our warehouse only on 10 Dec 2026, so this is raised within 48 hours of actual receipt\. On opening it/);
+	// written days after arrival: no 48-hour promise
+	assert.doesNotMatch(claimRemarks({ ...base, received_at: '2026-12-10T06:30:00Z', now: now + 4 * 86_400_000 }), /within 48 hours/);
+	// arrived the same or next day: unchanged wording
+	assert.match(claimRemarks({ ...base, received_at: '2026-12-04T10:00:00Z', now }), /was delivered back to our warehouse on 3 Dec 2026\. On opening it/);
+	assert.equal(lateArrival({ rto_delivered_at: null, received_at: '2026-12-10T06:30:00Z' }), null);
+	assert.match(shiprocketRemarks({ ...base, received_at: '2026-12-10T06:30:00Z', now }), /^RTO #Dropy-5527 \(AWB 7D144207421\) marked delivered 3 Dec 2026, reached us only 10 Dec 2026\. On opening:/);
+	assert.match(shiprocketRemarks({ ...base, received_at: '2026-12-04T10:00:00Z', now }), /^RTO #Dropy-5527 \(AWB 7D144207421\) delivered back 3 Dec 2026\. On opening:/);
+});

@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import UndoBar from '#lib/components/UndoBar.svelte';
+	import { NOT_RECEIVED, LIVE, arrivedTicketText } from '#lib/stale-claim.ts';
 	import NewTicketSheet from '#lib/components/NewTicketSheet.svelte';
 	import { ticketStateLabel, parcelStatus, followUpText, hasLive, type TicketSummary, type DeskCourier } from '#lib/ticket-desk.ts';
 	import { claimReasonLabel } from '#lib/claims.ts';
@@ -96,6 +97,28 @@
 		const b = await post('/api/tickets/follow', { courier: t.courier, ticket_ref: t.ref });
 		if (!b) return;
 		undo = { text: `Follow-up logged on ${t.ref} (${b.n} claim${b.n > 1 ? 's' : ''})`, eventId: b.event_id };
+		await invalidateAll();
+	}
+
+	// parcels on a not-received ticket that have since been scanned in: one message for the courier, one withdraw
+	const arrivedOf = (t: TicketSummary) => t.parcels.filter((p) => p.scannedAt && NOT_RECEIVED.has(p.reason) && LIVE.has(p.status));
+	const stillOf = (t: TicketSummary) => t.parcels.filter((p) => !p.scannedAt && NOT_RECEIVED.has(p.reason) && LIVE.has(p.status));
+	const arrivedText = (t: TicketSummary) => arrivedTicketText(t.ref, arrivedOf(t), stillOf(t));
+	async function copyArrived(t: TicketSummary) {
+		try {
+			await navigator.clipboard.writeText(arrivedText(t));
+			copiedKey = `arr|${t.key}`;
+			setTimeout(() => copiedKey === `arr|${t.key}` && (copiedKey = ''), 2500);
+		} catch {
+			err = 'Copy blocked by the browser.';
+		}
+	}
+	async function withdrawArrived(t: TicketSummary) {
+		if (busy) return;
+		const list = arrivedOf(t);
+		const b = await post('/api/tickets/withdraw', { courier: t.courier, ticket_ref: t.ref, claim_ids: list.map((p) => p.claimId) });
+		if (!b) return;
+		undo = { text: `${b.n} arrived parcel${b.n === 1 ? '' : 's'} withdrawn from ${t.ref}`, eventId: b.event_id };
 		await invalidateAll();
 	}
 
@@ -215,6 +238,17 @@
 										{:else}<b>{COURIER[t.courier]} is waiting for your answer</b>{t.mail.replyBy ? ` (by ${whenShort(new Date(t.mail.replyBy).toISOString())})` : ''}. If nobody replies, the ticket closes.{/if}
 									</p>
 									<a class="b2 solid" href={gmailLink(m.thread_id)} target="_blank" rel="noopener">Reply in Gmail ↗</a>
+								</div>
+							{/if}
+							{#if arrivedOf(t).length}
+								{@const arr = arrivedOf(t)}
+								<div class="arrived">
+									<b class="small">{arr.length} parcel{arr.length === 1 ? '' : 's'} on this ticket arrived: {arr.map((p) => p.label).join(', ')}</b>
+									<p class="small">{arrivedText(t).split('\n')[0]}</p>
+									<div class="arow">
+										<button class="b2 warn" onclick={() => copyArrived(t)}>{copiedKey === `arr|${t.key}` ? 'Copied ✓' : 'Copy one message'}</button>
+										<button class="b2 solid" disabled={busy} onclick={() => withdrawArrived(t)}>{arr.length === 1 ? 'Withdraw it' : arr.length === 2 ? 'Withdraw both' : `Withdraw all ${arr.length}`}</button>
+									</div>
 								</div>
 							{/if}
 							<ul class="parcels">
@@ -353,6 +387,10 @@
 	.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--bad-soft); }
 	.ask p { margin: 0; flex: 1 1 260px; }
 	.b2.solid { background: var(--acc); color: var(--acc-ink); text-decoration: none; }
+	.b2.warn { border-color: var(--warn); color: var(--warn); }
+	.arrived { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--warn-soft); color: #6b4504; }
+	.arrived p { margin: 0; line-height: 1.5; }
+	.arow { display: flex; gap: 8px; flex-wrap: wrap; }
 	a.b2 { text-decoration: none; }
 	.b2.sm { height: 32px; padding: 0 12px; font-size: 12.5px; align-self: flex-start; }
 	.cs { margin-left: 6px; font-weight: 600; }

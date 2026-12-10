@@ -1,6 +1,6 @@
 // Ticket desk (9 Dec 2026): put one courier ticket number on any mix of parcels, then track every ticket.
 // Pure, tested. The SQL side is public.assign_ticket / ticket_follow_up / ticket_close (0027).
-import { DAY, num, orderLabel, isNonDropy, lastMove, eventText, type Rto, type Rules } from './dashboard.ts';
+import { DAY, num, orderLabel, dateShort, isNonDropy, lastMove, eventText, type Rto, type Rules } from './dashboard.ts';
 import { dateLong, dateTimeLong, carrierShort, claimReasonLabel, placeText } from './claims.ts';
 import { cleanTicketRef } from './tickets.ts';
 import { mailState, ticketNoOfRef, type MailRow, type TicketMailState } from './ticket-mail.ts';
@@ -226,6 +226,7 @@ export interface TicketParcel {
 	open: boolean; // raised / waiting / escalated / approved
 	amount: number;
 	raisedAt: string | null;
+	scannedAt: string | null; // the parcel turned up and was scanned in (a not-received claim then no longer applies)
 }
 
 export type TicketState = 'reply_now' | 'replied' | 'follow_now' | 'waiting' | 'credit_due' | 'closed';
@@ -274,7 +275,7 @@ export function buildTicketDesk(claims: DeskClaim[], rtos: Rto[], rules: Rules, 
 		g.parcels.push({
 			claimId: c.id, rtoId: c.rto_id, label: r ? orderLabel(r) : c.rto_id.slice(0, 6), orderName: r && r.order_no && !isNonDropy(r) ? `#Dropy-${r.order_no}` : String(r?.order_no ?? ''),
 			awb: r?.forward_awb ?? '', carrier: carrierShort(r?.carrier_name), reason: c.reason, status: c.status, closeResult: c.close_result ?? null,
-			open: isOpen, amount, raisedAt: c.raised_at ?? null
+			open: isOpen, amount, raisedAt: c.raised_at ?? null, scannedAt: r?.scanned_at ?? null
 		});
 		if (!g.url && c.ticket_url) g.url = c.ticket_url;
 		// the ticket's date: when each claim joined it (a claim moved here from another ticket / a panel dispute: escalated_at)
@@ -347,7 +348,11 @@ const CLOSE_WORD: Record<string, string> = {
 	credited_full: 'Paid', short_paid_accepted: 'Paid (short)', rejected_final: 'Rejected', written_off: 'Written off', withdrawn: 'Withdrawn'
 };
 export const parcelStatus = (p: TicketParcel): string =>
-	p.status === 'closed' ? CLOSE_WORD[p.closeResult ?? ''] ?? 'Closed' : STATUS_WORD[p.status] ?? p.status;
+	p.status === 'closed'
+		? CLOSE_WORD[p.closeResult ?? ''] ?? 'Closed'
+		: p.scannedAt && (p.reason === 'mdnd' || p.reason === 'lost') && LIVE.has(p.status)
+			? `Arrived ${dateShort(p.scannedAt)}: withdraw`
+			: STATUS_WORD[p.status] ?? p.status;
 
 /** Is the open-claims set still live (anything to follow up or close)? */
 export const hasLive = (t: TicketSummary) => t.parcels.some((p) => LIVE.has(p.status));

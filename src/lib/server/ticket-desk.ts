@@ -185,3 +185,17 @@ export async function closeTicket(raw: unknown) {
 	await markSeen(courier!, ticketNoOfRef(ref));
 	return data as { event_id: number | null; n: number; skipped_paid: number; parcels_closed: number; ticket_ref: string };
 }
+
+/** Withdraw the listed claims on this ticket whose parcels have since been scanned in (one batch, one Undo). */
+export async function withdrawArrived(raw: unknown) {
+	const b = obj(raw);
+	const ref = cleanTicketRef(b.ticket_ref);
+	const courier = courierOf(b.courier);
+	if (!ref || !courier) error(400, 'Ticket and courier are needed');
+	const ids = Array.isArray(b.claim_ids) ? b.claim_ids.filter((x): x is string => typeof x === 'string' && UUID.test(x)) : [];
+	if (!ids.length) error(400, 'No parcels to withdraw');
+	if (ids.length > 100) error(400, 'At most 100 parcels at a time');
+	const { data, error: e } = await db().rpc('ticket_withdraw_arrived', { p_args: { ticket_ref: ref, courier, claim_ids: ids } });
+	if (e) fail(e.message);
+	return data as { event_id: number; n: number; ticket_ref: string };
+}

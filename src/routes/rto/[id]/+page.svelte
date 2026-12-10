@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { invalidateAll, afterNavigate, replaceState } from '$app/navigation';
+	import { invalidateAll, afterNavigate, replaceState, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { rtoReturnedDraft } from '#lib/messages.ts';
-	import { safePath, claimHref, undoFromUrl } from '#lib/scan.ts';
+	import { safePath, claimHref, undoFromUrl, withUndo } from '#lib/scan.ts';
+	import ArrivedClaim from '#lib/components/ArrivedClaim.svelte';
+	import { staleClaim } from '#lib/stale-claim.ts';
 	import ClaimCard from '#lib/components/ClaimCard.svelte';
 	import { onMount } from 'svelte';
 	import BottomNav from '#lib/components/BottomNav.svelte';
@@ -124,6 +126,12 @@
 		undo = { text, eventId };
 		await invalidateAll();
 	}
+	// scanned in, but a "not received" / "lost" claim is still open on it
+	const stale = $derived(!isReturn && !isForward ? staleClaim(data.claims, r) : null);
+	async function staleWithdrawn(eventId: number, next: 'new' | 'stay', text: string) {
+		if (next === 'stay') return changed(eventId, text);
+		await goto(withUndo(`${claimHref(r.id, backHref, { ret: 'rto' })}&reason=wrong`, eventId, text));
+	}
 	// Wrongly marked received (wrong scan, old-sheet import) → back to courier tracking
 	const COURIER_STAGES = new Set(['in_flight', 'delayed', 'lost', 'awaiting_receipt', 'unknown_parcel']);
 	const canUnreceive = $derived(!!r.courier && !COURIER_STAGES.has(r.stage));
@@ -215,6 +223,7 @@
 
 		<div class="right">
 		{#if undo}<div class="o-undo">{#key undo.eventId}<UndoBar text={undo.text} eventId={undo.eventId} ondone={undoDone} />{/key}</div>{/if}
+		{#if stale}<div class="o-claim">{#key stale.id}<ArrivedClaim claim={stale} rto={r} variant="parcel" onwithdrawn={staleWithdrawn} />{/key}</div>{/if}
 		{#if !isReturn && r.stage === 'awaiting_receipt' && !r.scanned_at && !openClaim && r.courier && r.rto_delivered_at}
 			<div class="card o-claim mdndhint">
 				<b>Not received?</b>

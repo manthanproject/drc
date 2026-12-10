@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto, beforeNavigate } from '$app/navigation';
+	import { goto, beforeNavigate, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import VideoRecorder from '#lib/components/VideoRecorder.svelte';
 	import CollageCapture from '#lib/components/CollageCapture.svelte';
+	import ArrivedClaim from '#lib/components/ArrivedClaim.svelte';
+	import UndoBar from '#lib/components/UndoBar.svelte';
+	import { staleClaim } from '#lib/stale-claim.ts';
 	import { REASONS, EVIDENCE, COLLAGE_SHOTS, velocityDisputeType, reasonOf, claimReasonLabel, claimStatus, type ReasonKey } from '#lib/claims.ts';
-	import { claimReturn, withUndo } from '#lib/scan.ts';
+	import { claimReturn, withUndo, undoFromUrl } from '#lib/scan.ts';
 	import { asinOf } from '#lib/products.ts';
 	import { inr, num, orderLabel, paymentBreakdown } from '#lib/dashboard.ts';
 	import type { PageProps } from './$types';
@@ -18,6 +21,18 @@
 	const backHref = $derived(claimReturn(r.id, page.url.searchParams.get('from'), page.url.searchParams.get('ret')));
 	const scanned = $derived(page.url.searchParams.get('scanned') === '1');
 	const noCourier = $derived(!r.courier || !r.forward_awb);
+	// the open claim is a "not received" / "lost" one on a parcel that has since been scanned in: offer to withdraw it
+	const stale = $derived(open && staleClaim([open], r) ? open : null);
+	let undo = $state<{ eventId: number; text: string } | null>(undoFromUrl(page.url));
+	async function withdrawn(eventId: number, _next: 'new' | 'stay', text: string) {
+		if (!reason) reason = 'wrong';
+		undo = { eventId, text };
+		await invalidateAll();
+	}
+	async function undoDone(undone: boolean) {
+		undo = null;
+		if (undone) await invalidateAll();
+	}
 
 	type Up = { state: 'idle' | 'uploading' | 'done' | 'error'; pct: number; id?: string; mime?: string; size?: number; preview?: string; err?: string };
 	const idle = (): Up => ({ state: 'idle', pct: 0 });
@@ -61,6 +76,9 @@
 		} catch {
 			/* storage blocked: start fresh */
 		}
+		// came from "Withdraw and raise new claim" on the parcel page: Wrong product is picked unless a saved choice exists
+		const want = page.url.searchParams.get('reason');
+		if (!reason && want && reasonOf(want)) reason = want as ReasonKey;
 		restored = true;
 	});
 	$effect(() => {
@@ -183,7 +201,9 @@
 	</header>
 
 	<main class="content">
-		{#if open}
+		{#if stale}
+			<ArrivedClaim claim={stale} rto={r} variant="claim" {backHref} onwithdrawn={withdrawn} />
+		{:else if open}
 			<div class="card stop">
 				<b>{orderLabel(r)} already has an open claim</b>
 				<p class="small muted">{claimReasonLabel(open.reason)} · {claimStatus(open.status).label}. Open the RTO page to see it.</p>
@@ -196,6 +216,7 @@
 				<a class="btn" href={backHref}>Back</a>
 			</div>
 		{:else}
+			{#if undo}<div class="undo">{#key undo.eventId}<UndoBar text={undo.text} eventId={undo.eventId} ondone={undoDone} />{/key}</div>{/if}
 			<div class="cols">
 				<div class="col">
 					<section class="card">
@@ -370,6 +391,7 @@
 	.save:disabled.ready { opacity: 0.7; cursor: wait; }
 	.err { color: var(--bad); font-weight: 600; margin: 0; }
 	.stop { display: flex; flex-direction: column; gap: 8px; }
+	.undo { margin-bottom: 12px; }
 	.stop p { margin: 0; }
 	@media (min-width: 1024px) {
 		.content { max-width: 1100px; }

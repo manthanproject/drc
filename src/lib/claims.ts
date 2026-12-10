@@ -160,13 +160,28 @@ export interface RemarksInput {
 	/** customer return (reverse pickup): its return number, e.g. Dropy-5301-ALL-R1 */
 	return_id?: string | null;
 	customer_return?: boolean;
+	/** when the text is written (tests pass it); default now */
+	now?: number;
+}
+
+/** The courier marked it delivered but it reached us more than 48 h later (DTDC Vashi holds parcels for days):
+ *  the day it really arrived, so the 48-hour dispute window counts from there. Null when the two days agree. */
+export function lateArrival(x: Pick<RemarksInput, 'rto_delivered_at' | 'received_at'>): string | null {
+	const marked = x.rto_delivered_at ? Date.parse(x.rto_delivered_at) : NaN;
+	const came = Date.parse(x.received_at);
+	if (Number.isNaN(marked) || Number.isNaN(came) || came - marked <= 48 * 3_600_000) return null;
+	return dateLong(x.received_at);
 }
 
 /** The remarks to paste into Velocity → Dispute (editable before copying). Never names the company, only "our warehouse". */
 export function claimRemarks(x: RemarksInput): string {
 	const reason = reasonOf(x.reason)!;
 	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
-	const when = x.rto_delivered_at
+	const late = lateArrival(x);
+	const fresh = (x.now ?? Date.now()) - Date.parse(x.received_at) <= 48 * 3_600_000;
+	const when = late
+		? `was marked delivered ${x.customer_return ? 'to' : 'back to'} our warehouse on ${dateLong(x.rto_delivered_at)}, but it physically reached our warehouse only on ${late}${fresh ? ', so this is raised within 48 hours of actual receipt' : ''}`
+		: x.rto_delivered_at
 		? `was delivered ${x.customer_return ? 'to' : 'back to'} our warehouse on ${dateLong(x.rto_delivered_at)}`
 		: `was received back at our warehouse on ${dateLong(x.received_at)}`;
 	const list = x.items.map((i) => `${i.title.replace(/\s+/g, ' ').trim()} (qty ${i.qty})`).join('; ');
@@ -284,8 +299,9 @@ const SR_FINDING: Record<string, string> = {
 export function shiprocketRemarks(x: RemarksInput): string {
 	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
 	const day = dateLong(x.rto_delivered_at ?? x.received_at);
+	const late = lateArrival(x);
 	const finding = SR_FINDING[x.reason] ?? reasonOf(x.reason)!.finding;
-	const head = `RTO ${order} (AWB ${x.forward_awb ?? '-'}) delivered back ${day}. On opening: ${finding}.`;
+	const head = `RTO ${order} (AWB ${x.forward_awb ?? '-'}) marked delivered ${day}${late ? `, reached us only ${late}` : ''}. On opening: ${finding}.`.replace(`marked delivered ${day}. On`, `delivered back ${day}. On`);
 	const max = SHIPROCKET_REMARKS_MAX;
 	const pack = x.links.packing && head.length + 16 + x.links.packing.length <= max ? ` Packing video: ${x.links.packing}` : '';
 	const titles = x.items.map((i) => i.title.replace(/\s+/g, ' ').trim()).filter(Boolean).join('; ');

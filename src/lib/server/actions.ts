@@ -62,7 +62,9 @@ const MESSAGES: Record<string, [number, string]> = {
 	DRC_TOO_MANY: [400, 'Up to 100 parcels per ticket'],
 	DRC_TICKET_NOT_FOUND: [404, 'No open claim on this ticket. Refresh the page'],
 	DRC_BAD_RESULT: [400, 'Pick Rejected or Written off'],
-	DRC_TICKET_NOT_ELIGIBLE: [409, 'One of these parcels cannot go on a ticket (scanned in or closed). Press Check again']
+	DRC_TICKET_NOT_ELIGIBLE: [409, 'One of these parcels cannot go on a ticket (scanned in or closed). Press Check again'],
+	DRC_NOTHING_TO_WITHDRAW: [409, 'Nothing to withdraw: those claims are already closed or the parcels are not scanned in. Refresh the page'],
+	DRC_BAD_INPUT: [400, 'Something in the request was not valid. Refresh the page']
 };
 
 export function fail(message: string): never {
