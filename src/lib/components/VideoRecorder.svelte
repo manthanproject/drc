@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import TorchButton from './TorchButton.svelte';
+	import { Torch, backCamera } from '#lib/torch.svelte.ts';
 
 	// In-app unboxing recorder: back camera at 720p, ~2 Mbps (≈12 MB for 40 s instead of ~42 MB from the camera app).
 	let { onfile, onclose }: { onfile: (f: File) => void; onclose: () => void } = $props();
@@ -13,6 +15,25 @@
 	let rec: MediaRecorder | null = null;
 	let chunks: Blob[] = [];
 	let timer: ReturnType<typeof setInterval> | undefined;
+	const SIZE = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+	const torch = new Torch({
+		stream: () => stream,
+		swap: async (s) => {
+			stream = s;
+			if (video) {
+				video.srcObject = s;
+				await video.play().catch(() => {});
+			}
+		},
+		live: () => stream !== null && phase === 'ready', // never switches camera while recording
+		lost: () => {
+			stop();
+			phase = 'error';
+			errText = 'The camera stopped. Close and open it again, or use the camera app.';
+		},
+		size: SIZE,
+		tip: 'Use more light, or the camera app.'
+	});
 
 	const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 	const pickType = () => (typeof MediaRecorder === 'undefined' ? '' : TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? '');
@@ -24,7 +45,7 @@
 			errText = 'This browser cannot record here. Use the camera app instead.';
 			return;
 		}
-		const video720 = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+		const video720 = backCamera(SIZE);
 		try {
 			stream = await navigator.mediaDevices.getUserMedia({ video: video720, audio: true });
 		} catch {
@@ -41,10 +62,11 @@
 			await video.play().catch(() => {});
 		}
 		phase = 'ready';
+		torch.started();
 	}
 
 	function record() {
-		if (!stream) return;
+		if (!stream || torch.hunting) return;
 		const mimeType = pickType();
 		chunks = [];
 		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 2_000_000, audioBitsPerSecond: 64_000 });
@@ -78,6 +100,7 @@
 		clearInterval(timer);
 		stream?.getTracks().forEach((t) => t.stop());
 		stream = null;
+		torch.reset();
 	}
 
 	function cancel() {
@@ -113,13 +136,16 @@
 	{#if phase === 'error'}
 		<div class="errbox">{errText}<button class="x" onclick={cancel}>Close</button></div>
 	{:else}
-		<div class="tip">{phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.'}</div>
+		<div class="tip" role={torch.note ? 'status' : undefined}>{torch.note || (phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.')}</div>
 		<div class="bottom">
+			<!-- while recording only on/off: switching to another camera would break the video -->
+			<div class="side">{#if phase === 'ready' ? torch.show : phase === 'recording' && torch.can}<TorchButton {torch} hunt={phase === 'ready'} />{/if}</div>
 			{#if phase === 'recording'}
 				<button class="shutter on" onclick={finish} aria-label="Stop recording"><span class="sq"></span></button>
 			{:else}
-				<button class="shutter" onclick={record} disabled={phase !== 'ready'} aria-label="Start recording"><span class="ci"></span></button>
+				<button class="shutter" onclick={record} disabled={phase !== 'ready' || torch.hunting} aria-label="Start recording"><span class="ci"></span></button>
 			{/if}
+			<div class="side"></div>
 		</div>
 	{/if}
 </div>
@@ -134,7 +160,8 @@
 	.live { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); font-weight: 700; font-variant-numeric: tabular-nums; }
 	.dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
 	.tip { margin: auto 16px 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); font-size: 14px; text-align: center; }
-	.bottom { display: flex; justify-content: center; padding: 8px 0 calc(28px + env(safe-area-inset-bottom, 0px)); }
+	.bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
+	.side { display: flex; justify-content: flex-start; }
 	.shutter { width: 76px; height: 76px; border-radius: 50%; border: 4px solid #fff; background: transparent; display: grid; place-items: center; cursor: pointer; }
 	.shutter:disabled { opacity: 0.4; }
 	.ci { width: 58px; height: 58px; border-radius: 50%; background: #ff3b30; }

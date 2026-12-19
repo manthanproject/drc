@@ -14,6 +14,7 @@
 
 	let camAt = $state<number | null>(null);
 	let chain = $state(false); // after a shot, open the camera for the next empty one
+	let torchOn = $state(false); // light stays on from one shot to the next in a chain
 	let busy = $state(false);
 	let err = $state('');
 	let preview = $state<{ url: string; file: File } | null>(null);
@@ -146,8 +147,10 @@
 	{#key camAt}
 		<PhotoCamera
 			label="{camAt + 1}/{COLLAGE_SHOTS.length} · {COLLAGE_SHOTS[camAt].label}"
-			onclose={() => { camAt = null; chain = false; }}
+			onclose={() => { camAt = null; chain = false; torchOn = false; }}
 			onfile={snapped}
+			{torchOn}
+			ontorch={(on) => (torchOn = on)}
 		/>
 	{/key}
 {/if}
