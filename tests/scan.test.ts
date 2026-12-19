@@ -59,7 +59,7 @@ test('history wording', () => {
 	assert.equal(e('stage_change', { action: 'ready_stock', to: 'ready_stock', args: { money: 'credit', scanned: true } }), 'Scanned · Ready Stock · store credit');
 	assert.equal(e('stage_change', { action: 'reship', args: { reship_date: '2026-10-07' } }), 'Re-ship on 7 Oct');
 	assert.equal(e('stage_change', { action: 'hold', args: { note: 'call Monday' }, undone: true }), 'Hold — call Monday (undone)');
-	assert.equal(e('undo', { restored_stage: 'awaiting_receipt' }), 'Undo, back to Arrived, not scanned');
+	assert.equal(e('undo', { restored_stage: 'awaiting_receipt' }), 'Undo, back to Courier says delivered');
 	assert.equal(e('status_change', { from: 'rto_in_transit', to: 'rto_delivered' }, 'velocity'), 'Courier: rto in transit → rto delivered');
 });
 

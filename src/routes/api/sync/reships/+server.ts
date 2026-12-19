@@ -26,7 +26,7 @@ async function save(value: Record<string, unknown>) {
 	await db().from('settings').upsert({ key: 'reship_last_check', value, note: 'Written by /api/sync/reships' });
 }
 
-/** Look for re-ships of "Arrived, not scanned" RTOs. Only SUGGESTS; staff confirm in Needs action. */
+/** Look for re-ships of "Courier says delivered" (not scanned) RTOs. Only SUGGESTS; staff confirm in Needs action. */
 export const POST: RequestHandler = async ({ request }) => {
 	requireCronOrPassword(request);
 	const started = Date.now();

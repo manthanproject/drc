@@ -174,7 +174,7 @@ export type Tone = 'acc' | 'ok' | 'warn' | 'bad' | 'mute';
 export const BUCKETS: Record<BucketKey, { label: string; tone: Tone }> = {
 	coming: { label: 'Coming back', tone: 'mute' },
 	delayed: { label: 'Delayed', tone: 'warn' },
-	awaiting: { label: 'Arrived, not scanned', tone: 'acc' },
+	awaiting: { label: 'Courier says delivered', tone: 'warn' }, // the courier marked it delivered back; we have NOT scanned it
 	inspect: { label: 'To inspect', tone: 'acc' },
 	call: { label: 'To call', tone: 'warn' },
 	claims: { label: 'Claim', tone: 'bad' },

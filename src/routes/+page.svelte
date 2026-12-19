@@ -65,9 +65,9 @@
 
 		<div class="tiles">
 			<a class="tile" href="/rtos?f=awaiting">
-				<span class="tl">Arrived, not scanned</span>
+				<span class="tl">Courier says delivered</span>
 				<span class="tn">{d.awaiting.n}</span>
-				<span class="ts">{inr(d.awaiting.value)} waiting</span>
+				<span class="ts">not scanned yet · {inr(d.awaiting.value)}</span>
 				<span class="grow"></span>
 				<div class="meter"><div style="width:{pct(notRecLate, d.awaiting.n)}"></div></div>
 				<span class="tf">{notRecLate ? `${notRecLate} past the ${data.rules.mdndHours} h claim flag` : `claim flag at ${data.rules.mdndHours} h`}</span>
