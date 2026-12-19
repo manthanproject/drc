@@ -17,11 +17,14 @@
 		onraised,
 		rto = null,
 		followHours = 48,
+		mailThread = null,
 		onchanged
 	}: {
 		claim: ClaimRow; orderNo: string | null; folderId: string | null; media: MediaRow[]; packingUrl?: string | null; onraised: (eventId: number) => void;
 		/** Phase 5: with the RTO facts, an open raised claim shows its follow-up panel */
 		rto?: TextRto | null; followHours?: number; onchanged?: (eventId: number, text: string) => void;
+		/** Gmail thread (admin@dropy.in) of this claim's courier ticket, when DRC has its emails */
+		mailThread?: string | null;
 	} = $props();
 	const showFollow = $derived(!!rto && !!onchanged && FOLLOW_OPEN.has(claim.status));
 	const CLOSED: Record<string, string> = { credited_full: 'fully credited', short_paid_accepted: 'short-paid, accepted', withdrawn: 'withdrawn (parcel arrived)', rejected_final: 'rejected', written_off: 'written off' };
@@ -110,7 +113,7 @@
 	</p>
 	{#if claim.status === 'closed' && claim.close_result}<p class="small muted tnote">Closed: {CLOSED[claim.close_result] ?? claim.close_result}{claim.closed_at ? `, ${dateShort(claim.closed_at)}` : ''}</p>
 	{:else if !showFollow}<p class="small tnote">Follow up in the ticket. If the parcel turns up, scan it in as usual.</p>{/if}
-	{#if showFollow}<FollowUpPanel {claim} rto={rto!} {followHours} {packingUrl} ondone={onchanged!} />{/if}
+	{#if showFollow}<FollowUpPanel {claim} rto={rto!} {followHours} {packingUrl} {mailThread} ondone={onchanged!} />{/if}
 	{#if claim.description}
 		<details>
 			<summary class="small">Ticket text</summary>
@@ -141,7 +144,7 @@
 			<button class="go badb" disabled={busy} onclick={discard}>Discard this draft</button>
 		</div>
 	{/if}
-	{#if showFollow}<FollowUpPanel {claim} rto={rto!} {followHours} {packingUrl} ondone={onchanged!} />{/if}
+	{#if showFollow}<FollowUpPanel {claim} rto={rto!} {followHours} {packingUrl} {mailThread} ondone={onchanged!} />{/if}
 
 	<details open={draft}>
 		<summary class="small">{draft ? `Raise it in ${isSr ? 'Shiprocket' : 'Velocity'}` : 'Remarks and evidence'}</summary>

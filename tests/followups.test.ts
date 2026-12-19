@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followState, followText, withdrawText, creditOutcome, creditTarget, type FollowClaim } from '../src/lib/followups.ts';
+import { followState, followText, withdrawText, creditOutcome, creditTarget, gmailCompose, type FollowClaim } from '../src/lib/followups.ts';
 import { DEFAULT_RULES } from '../src/lib/dashboard.ts';
 import { describe as say } from '../src/lib/history.ts';
 
@@ -101,4 +101,28 @@ test('history wording for follow-ups', () => {
 	assert.equal(say(ev({ action: 'claim_approved', args: { amount: 1500 } })).text, 'Claim approved (₹1,500)');
 	assert.equal(say(ev({ action: 'claim_credited', args: { ticket_ref: 'VSF/FN/1026/096', amount: 1728, result: 'short_paid_accepted' } })).text,
 		'Credit VSF/FN/1026/096 ₹1,728 received, claim closed (short-paid)');
+});
+
+test('Shiprocket claims never point at Velocity: reply on their ticket, or a new email', () => {
+	const sr = { ...r, order_no: '5573', forward_awb: '14326362309730', carrier_name: 'Xpressbees Surface 2kg' };
+	const due = followText(c({ courier: 'shiprocket', reason: 'wrong_product', ticket_ref: '#10721222' }), sr, 'due');
+	assert.equal(due.where, 'Reply on Shiprocket ticket #10721222');
+	assert.equal(due.subject, null, 'a reply needs no subject');
+	assert.match(due.body, /Following up on this ticket/);
+	const none = followText(c({ courier: 'shiprocket', reason: 'wrong_product', ticket_ref: null }), sr, 'due');
+	assert.equal(none.where, 'New email to support@shiprocket.com');
+	assert.doesNotMatch(none.where + none.body, /Velocity/);
+	assert.equal(followText(c({ courier: 'shiprocket', ticket_ref: '10546698' }), sr, 'rejected').where, 'New email to support@shiprocket.com (the old ticket is closed)');
+	assert.equal(followText(c({ courier: 'shiprocket', status: 'approved', ticket_ref: '10546698' }), sr, 'credit_due').where, 'Reply on Shiprocket ticket 10546698');
+	assert.equal(withdrawText(c({ courier: 'shiprocket', ticket_ref: '#10721222' }), sr).where, 'Reply on Shiprocket ticket #10721222');
+	assert.equal(withdrawText(c({ courier: 'shiprocket' }), sr).where, 'Shiprocket → Support → Help & Support (or a new email)');
+	// Velocity unchanged
+	assert.equal(followText(c({ courier: 'velocity' }), r, 'due').where, 'New Velocity support ticket');
+	assert.equal(followText(c({ courier: 'velocity', channel: 'support_ticket', ticket_ref: '#128400' }), r, 'due').where, 'Reply on ticket #128400');
+	assert.equal(followText(c({ courier: 'velocity', ticket_ref: '#128400' }), r, 'due').where, 'New Velocity support ticket', 'a Velocity panel dispute with a ref is still a panel dispute');
+});
+
+test('Gmail compose link carries address, subject and text', () => {
+	const u = gmailCompose('support@shiprocket.com', 'A & B', 'line 1\nline 2');
+	assert.match(u, /^https:\/\/mail\.google\.com\/mail\/\?authuser=admin@dropy\.in&view=cm&fs=1&to=support%40shiprocket\.com&su=A%20%26%20B&body=line%201%0Aline%202$/);
 });

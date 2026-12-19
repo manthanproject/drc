@@ -232,7 +232,7 @@
 			</div>
 		{/if}
 				{#each claims as c (c.id)}
-			<div class="o-claim"><ClaimCard claim={c} orderNo={r.order_no} folderId={r.media_folder_id} media={data.media} packingUrl={packing?.state === 'found' ? packing.url : null} onraised={raised} rto={r} followHours={data.followHours} onchanged={changed} /></div>
+			<div class="o-claim"><ClaimCard claim={c} orderNo={r.order_no} folderId={r.media_folder_id} media={data.media} packingUrl={packing?.state === 'found' ? packing.url : null} onraised={raised} rto={r} followHours={data.followHours} mailThread={data.mailThreads?.[c.id] ?? null} onchanged={changed} /></div>
 		{/each}
 		{#if disputes.length}
 			<div class="card o-dispute">

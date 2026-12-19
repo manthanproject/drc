@@ -122,6 +122,14 @@
 		await invalidateAll();
 	}
 
+	// the courier's last word was a rejection but claims are still open: offer to close them as rejected
+	const rejectedLive = (t: TicketSummary) => hasLive(t) && t.mail?.lastIn?.kind === 'rejected';
+	function closeAsRejected(t: TicketSummary) {
+		closing = t.key;
+		closeResult = 'rejected_final';
+		closeNote = `${COURIER[t.courier]} rejected it (${whenShort(t.mail?.lastIn?.received_at ?? null)})`;
+	}
+
 	async function close(t: TicketSummary) {
 		if (busy) return;
 		const b = await post('/api/tickets/close', { courier: t.courier, ticket_ref: t.ref, result: closeResult, note: closeNote });
@@ -211,6 +219,7 @@
 							<b class="ref mono">{t.ref}</b>
 							<span class="pill p-mute">{COURIER[t.courier]}</span>
 							<span class="grow"></span>
+							{#if rejectedLive(t)}<span class="pill p-bad">Rejected · close?</span>{/if}
 							<span class="pill p-{st.tone}">{st.label}</span>
 						</span>
 						<span class="r2 small muted">
@@ -229,6 +238,12 @@
 
 					{#if isOpen}
 						<div class="detail">
+							{#if rejectedLive(t) && closing !== t.key}
+								<div class="rej">
+									<p class="small"><b>{COURIER[t.courier]} rejected this on {whenShort(t.mail!.lastIn!.received_at)}.</b> If you are not reopening it, close the open claims as rejected.</p>
+									<button class="b2 danger solid" onclick={() => closeAsRejected(t)}>Close as rejected</button>
+								</div>
+							{/if}
 							{#if t.state === 'reply_now' && t.mail?.lastIn}
 								{@const m = t.mail.lastIn}
 								<div class="ask">
@@ -342,6 +357,8 @@
 
 <style>
 	.desk { display: flex; flex-direction: column; gap: 12px; }
+	.rej { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
+	.rej p { margin: 0; flex: 1; min-width: 220px; }
 	.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 	.head h1 { margin: 0 6px 0 0; font-size: 26px; letter-spacing: -0.02em; }
 	.grow { flex: 1; }

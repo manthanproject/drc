@@ -228,3 +228,22 @@ export const ticketNoOfRef = (ref: string | null | undefined) => String(ref ?? '
 
 /** Gmail link for a thread in admin@dropy.in. */
 export const gmailLink = (threadId: string) => `https://mail.google.com/mail/?authuser=admin@dropy.in#all/${threadId}`;
+
+/** For each claim, the Gmail thread to open: the newest email on its ticket no., else the newest courier email that
+ *  names the parcel's AWB (same courier). Claims with neither are left out. */
+export function claimThreads(
+	claims: { id: string; courier?: string | null; ticket_ref?: string | null }[],
+	rows: { courier: string; ticket_no: string | null; thread_id: string; received_at: string; awbs?: string[] | null }[],
+	awb: string | null
+): Record<string, string> {
+	const newest = [...rows].sort((a, b) => b.received_at.localeCompare(a.received_at));
+	const out: Record<string, string> = {};
+	for (const c of claims) {
+		const no = ticketNoOfRef(c.ticket_ref);
+		const hit =
+			(no ? newest.find((m) => m.courier === c.courier && m.ticket_no === no) : undefined) ??
+			(awb ? newest.find((m) => m.courier === c.courier && (m.awbs ?? []).includes(awb)) : undefined);
+		if (hit) out[c.id] = hit.thread_id;
+	}
+	return out;
+}

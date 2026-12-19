@@ -3,6 +3,7 @@ import { db } from './supabase.ts';
 import type { Rto } from '#lib/dashboard.ts';
 import type { EventRow } from '#lib/history.ts';
 import { isDummyItem } from '#lib/claims.ts';
+import { claimThreads, ticketNoOfRef } from '#lib/ticket-mail.ts';
 
 const COLS =
 	'id, courier, carrier_name, order_no, order_name, forward_awb, rto_awb, scanned_code, payment_mode, order_value, amount_collected, ' +
@@ -91,13 +92,23 @@ export async function getRtoDetail(id: string) {
 	if (events.error) throw new Error(`events: ${events.error.message}`);
 	if (claims.error) throw new Error(`claims: ${claims.error.message}`);
 	if (media.error) throw new Error(`rto_media: ${media.error.message}`);
+	// Gmail threads for the claim cards (Open Gmail thread): by ticket no., else by AWB; best-effort, never blocks the page
+	const rto = r.data as unknown as RtoFull;
+	const cl = (claims.data ?? []) as ClaimRow[];
+	const nos = [...new Set(cl.map((c) => ticketNoOfRef(c.ticket_ref)).filter(Boolean))];
+	const ors = [...(nos.length ? [`ticket_no.in.(${nos.map((n) => `"${n.replace(/"/g, '')}"`).join(',')})`] : []), ...(rto.forward_awb ? [`awbs.cs.{"${rto.forward_awb.replace(/"/g, '')}"}`] : [])];
+	const mail = ors.length
+		? await db().from('ticket_mail').select('courier, ticket_no, thread_id, received_at, awbs').or(ors.join(',')).order('received_at', { ascending: false }).limit(50)
+		: { data: [] };
+	const mailThreads = claimThreads(cl, (mail.data ?? []) as Parameters<typeof claimThreads>[1], rto.forward_awb ?? null);
 	const { data: set } = await db().from('settings').select('key, value').in('key', ['max_call_attempts', 'follow_up_hours']);
 	const maxCalls = set?.find((s) => s.key === 'max_call_attempts');
 	const followHours = Number(set?.find((s) => s.key === 'follow_up_hours')?.value) > 0 ? Number(set?.find((s) => s.key === 'follow_up_hours')?.value) : 48;
 	return {
-		rto: r.data as unknown as RtoFull,
+		rto,
 		items: ((items.data ?? []) as Item[]).filter((i) => !isDummyItem(i)), // hide Velocity's "Pay on Delivery" line
-		claims: (claims.data ?? []) as ClaimRow[],
+		claims: cl,
+		mailThreads,
 		media: (media.data ?? []) as MediaRow[],
 		events: (events.data ?? []) as EventRow[],
 		maxCalls: Number(maxCalls?.value) > 0 ? Number(maxCalls?.value) : 3,

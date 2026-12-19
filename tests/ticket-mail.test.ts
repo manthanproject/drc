@@ -139,3 +139,16 @@ test('our later email counts as reading theirs', () => {
 	assert.equal(st.unseen, 0);
 	assert.equal(st.needsReply, false);
 });
+
+test('claim → Gmail thread: ticket no. first, else an email naming the AWB, same courier only', async () => {
+	const { claimThreads } = await import('../src/lib/ticket-mail.ts');
+	const rows = [
+		{ courier: 'shiprocket', ticket_no: '10721222', thread_id: 'T-new', received_at: '2026-12-19T05:10:00Z', awbs: ['14326362309730'] },
+		{ courier: 'shiprocket', ticket_no: '10482787', thread_id: 'T-old', received_at: '2026-12-12T06:15:00Z', awbs: ['14326362309730'] },
+		{ courier: 'velocity', ticket_no: '128400', thread_id: 'T-vel', received_at: '2026-12-16T12:19:00Z', awbs: ['VELR1306032483'] }
+	];
+	assert.deepEqual(claimThreads([{ id: 'a', courier: 'shiprocket', ticket_ref: '#10482787' }], rows, '14326362309730'), { a: 'T-old' }, 'its own ticket wins');
+	assert.deepEqual(claimThreads([{ id: 'b', courier: 'shiprocket', ticket_ref: null }], rows, '14326362309730'), { b: 'T-new' }, 'no ticket: newest email with the AWB');
+	assert.deepEqual(claimThreads([{ id: 'c', courier: 'velocity', ticket_ref: null }], rows, '14326362309730'), {}, 'other courier ignored');
+	assert.deepEqual(claimThreads([{ id: 'd', courier: 'velocity', ticket_ref: '128400' }], rows, null), { d: 'T-vel' });
+});

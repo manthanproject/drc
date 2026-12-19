@@ -174,7 +174,7 @@ export async function createMdndDraft(rtoId: string) {
 	return { ...(data as { event_id: number; claim_id: string; from: string; to: string }), bulk: bulk?.count ?? 0, packing: !!packing };
 }
 
-const CLAIM_ACTIONS = ['raise', 'save_text', 'follow_up', 'escalate', 'withdraw', 'approved', 'credited'] as const;
+const CLAIM_ACTIONS = ['raise', 'save_text', 'follow_up', 'escalate', 'withdraw', 'approved', 'credited', 'close'] as const;
 
 /** 'raise' / 'save_text' (Phase 3), and Phase 5 follow-ups: 'follow_up', 'escalate', 'withdraw', 'approved', 'credited'. */
 export async function claimAction(claimId: string, raw: unknown) {
@@ -198,6 +198,13 @@ export async function claimAction(claimId: string, raw: unknown) {
 		if (!amt) error(400, 'Type the credit amount');
 		args.amount = amt;
 		if (typeof b.credit_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.credit_date)) args.credit_date = b.credit_date;
+	}
+	if (action === 'close') {
+		// one claim closed as rejected (final) / written off from the parcel page (0030)
+		args.result = b.result === 'written_off' ? 'written_off' : 'rejected_final';
+		const { data, error: e } = await db().rpc('claim_close', { p_claim: claimId, p_args: args });
+		if (e) fail(e.message);
+		return data as { event_id?: number; claim_id: string; status: string };
 	}
 	const { data, error: e } = await db().rpc('claim_action', { p_claim: claimId, p_action: action, p_args: args });
 	if (e) fail(e.message);

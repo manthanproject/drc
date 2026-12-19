@@ -43,6 +43,21 @@ export const FOLLOW_OPEN = new Set(['raised', 'waiting', 'escalated', 'approved'
 
 export const isTicket = (c: Pick<FollowClaim, 'channel'>) => c.channel === 'support_ticket';
 
+/** Shiprocket claims live on an email ticket (support@shiprocket.com), never on Velocity's Freshdesk. */
+export const SHIPROCKET_SUPPORT_EMAIL = 'support@shiprocket.com';
+const isShiprocket = (c: Pick<FollowClaim, 'courier'>) => c.courier === 'shiprocket';
+/** The claim has a courier ticket to reply on: a Velocity support ticket, or any Shiprocket ticket no. */
+export const onTicket = (c: Pick<FollowClaim, 'channel' | 'courier' | 'ticket_ref'>) => !!c.ticket_ref && (isTicket(c) || isShiprocket(c));
+const replyWhere = (c: Pick<FollowClaim, 'courier' | 'ticket_ref'>) => `Reply on ${isShiprocket(c) ? 'Shiprocket ' : ''}ticket ${c.ticket_ref}`;
+/** Where a brand-new request goes, per courier. */
+export const NEW_VELOCITY = 'New Velocity support ticket';
+export const NEW_SHIPROCKET = `New email to ${SHIPROCKET_SUPPORT_EMAIL}`;
+const newWhere = (c: Pick<FollowClaim, 'courier'>) => (isShiprocket(c) ? NEW_SHIPROCKET : NEW_VELOCITY);
+
+/** Gmail compose (admin@dropy.in) with the Shiprocket address, subject and text filled in. */
+export const gmailCompose = (to: string, subject: string, body: string) =>
+	`https://mail.google.com/mail/?authuser=admin@dropy.in&view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
 /** Next follow-up time: the stored one, else raised + follow-up hours. Null when there is no date at all. */
 export function followDue(c: FollowClaim, rules: Rules): number | null {
 	const next = ms(c.next_follow_up_at);
@@ -134,7 +149,7 @@ export function followText(c: FollowClaim, r: TextRto, state: FollowKind, packin
 
 	if (state === 'rejected') {
 		return {
-			where: 'New Velocity support ticket',
+			where: isShiprocket(c) ? `${NEW_SHIPROCKET} (the old ticket is closed)` : NEW_VELOCITY,
 			subject: `ESCALATION: ${type} dispute rejected | AWB ${r.forward_awb ?? '—'} | ${orderName(r)}`,
 			body: [
 				'Hi Team,',
@@ -164,15 +179,15 @@ export function followText(c: FollowClaim, r: TextRto, state: FollowKind, packin
 			'Please share the credit note number and date for this AWB.',
 			...SIGN
 		].join('\n');
-		return c.ticket_ref && isTicket(c)
-			? { where: `Reply on ticket ${c.ticket_ref}`, subject: null, body }
-			: { where: 'New Velocity support ticket', subject: `Credit note pending: AWB ${r.forward_awb ?? '—'} | ${orderName(r)}`, body };
+		return onTicket(c)
+			? { where: replyWhere(c), subject: null, body }
+			: { where: newWhere(c), subject: `Credit note pending: AWB ${r.forward_awb ?? '—'} | ${orderName(r)}`, body };
 	}
 
 	// due / waiting
-	if (isTicket(c) && c.ticket_ref) {
+	if (onTicket(c)) {
 		return {
-			where: `Reply on ticket ${c.ticket_ref}`,
+			where: replyWhere(c),
 			subject: null,
 			body: [
 				'Hi Team,',
@@ -186,7 +201,7 @@ export function followText(c: FollowClaim, r: TextRto, state: FollowKind, packin
 	}
 	const shown = latestDispute(r);
 	return {
-		where: 'New Velocity support ticket',
+		where: newWhere(c),
 		subject: `FOLLOW-UP: ${type} dispute | AWB ${r.forward_awb ?? '—'} | ${orderName(r)}`,
 		body: [
 			'Hi Team,',
@@ -204,9 +219,9 @@ export function followText(c: FollowClaim, r: TextRto, state: FollowKind, packin
 /** Parcel turned up after the dispute: the line to paste so Velocity closes it. */
 export function withdrawText(c: FollowClaim, r: TextRto): PasteText {
 	return {
-		where: isTicket(c) && c.ticket_ref ? `Reply on ticket ${c.ticket_ref}` : 'Velocity → order → Dispute (or a support ticket)',
+		where: onTicket(c) ? replyWhere(c) : isShiprocket(c) ? 'Shiprocket → Support → Help & Support (or a new email)' : 'Velocity → order → Dispute (or a support ticket)',
 		subject: null,
-		body: `Update: RTO for ${orderName(r)} (AWB ${r.forward_awb ?? '—'}) has now been received at our warehouse. Please close this ${isTicket(c) ? 'request for this AWB' : 'dispute'}.\n\nThanks & Regards,\nTeam Dropy`
+		body: `Update: RTO for ${orderName(r)} (AWB ${r.forward_awb ?? '—'}) has now been received at our warehouse. Please close this ${onTicket(c) ? 'request for this AWB' : 'dispute'}.\n\nThanks & Regards,\nTeam Dropy`
 	};
 }
 

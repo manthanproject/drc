@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { inr } from '#lib/dashboard.ts';
 	import { dateShort } from '#lib/dashboard.ts';
-	import { followState, followText, withdrawText, creditTarget, creditOutcome, followCount, isTicket, type FollowClaim, type TextRto } from '#lib/followups.ts';
+	import { followState, followText, withdrawText, creditTarget, creditOutcome, followCount, isTicket, onTicket, gmailCompose, NEW_VELOCITY, NEW_SHIPROCKET, SHIPROCKET_SUPPORT_EMAIL, type FollowClaim, type TextRto } from '#lib/followups.ts';
 	import { FRESHDESK_NEW } from '#lib/tickets.ts';
+	import { gmailLink } from '#lib/ticket-mail.ts';
 	import { DEFAULT_RULES } from '#lib/dashboard.ts';
 
 	let {
@@ -10,13 +11,15 @@
 		rto,
 		followHours = 48,
 		packingUrl = null,
+		mailThread = null,
 		ondone
-	}: { claim: FollowClaim & { id: string }; rto: TextRto; followHours?: number; packingUrl?: string | null; ondone: (eventId: number, text: string) => void } = $props();
+	}: { claim: FollowClaim & { id: string }; rto: TextRto; followHours?: number; packingUrl?: string | null; mailThread?: string | null; ondone: (eventId: number, text: string) => void } = $props();
 
 	const todayIst = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 	const st = $derived(followState(claim, rto, { ...DEFAULT_RULES, followHours }, Date.now()));
 
-	let mode = $state<'main' | 'withdraw' | 'credit' | 'approve'>('main');
+	let mode = $state<'main' | 'withdraw' | 'credit' | 'approve' | 'reject'>('main');
+	let result = $state<'rejected_final' | 'written_off'>('rejected_final');
 	let subject = $state('');
 	let body = $state('');
 	let ref = $state('');
@@ -79,7 +82,7 @@
 {#if st}
 	<div class="fu t-{mode === 'main' ? st.tone : 'acc'}">
 		<div class="fh">
-			<b>{mode === 'withdraw' ? 'Parcel arrived? Withdraw' : mode === 'credit' ? 'Credit received' : mode === 'approve' ? 'Mark approved' : 'Follow-up'}</b>
+			<b>{mode === 'withdraw' ? 'Parcel arrived? Withdraw' : mode === 'credit' ? 'Credit received' : mode === 'approve' ? 'Mark approved' : mode === 'reject' ? 'Rejected: close the claim' : 'Follow-up'}</b>
 			{#if mode === 'main'}<span class="pill p-{st.tone}">{st.label}</span>{/if}
 		</div>
 		{#if mode === 'main'}
@@ -100,14 +103,27 @@
 				{#if outcome === 'full'}Closes as fully credited.{:else if outcome === 'short'}Less than the target: closes as short-paid (Velocity's ₹2,500 cap often does this).{/if}
 			</p>
 			<button class="go accb wide" disabled={busy || !cn.trim() || !outcome} onclick={() => act('credited', { ticket_ref: cn, amount, credit_date: cnDate }, `Credit ${cn.trim()} saved, claim closed`)}>Save credit</button>
+		{:else if mode === 'reject'}
+			<p class="small muted">Closes this claim{claim.ticket_ref ? ` (ticket ${claim.ticket_ref})` : ''}. A parcel that never came moves to Closed. Undo works for 10 seconds.</p>
+			<div class="seg" role="group" aria-label="Result">
+				<button class:on={result === 'rejected_final'} onclick={() => (result = 'rejected_final')}>Rejected (final)</button>
+				<button class:on={result === 'written_off'} onclick={() => (result = 'written_off')}>Written off</button>
+			</div>
+			<input bind:value={note} maxlength="300" placeholder="Why, e.g. Beyond 48h TAT" aria-label="Why" />
+			<button class="go badb wide" disabled={busy} onclick={() => act('close', { result, note }, result === 'rejected_final' ? 'Claim closed: rejected (final)' : 'Claim closed: written off')}>{busy ? 'Closing…' : 'Close claim'}</button>
 		{:else if mode === 'approve'}
 			<label class="one">Approved amount (₹)<input bind:value={amount} inputmode="decimal" /></label>
 			<button class="go accb wide" disabled={busy} onclick={() => act('approved', { approved_amount: amount }, 'Marked approved: chase the credit note')}>Mark approved</button>
 		{:else if text}
 			<p class="small where">
 				<b>{text.where}</b>
-				{#if text.where.startsWith('New Velocity')} · <a href={FRESHDESK_NEW} target="_blank" rel="noopener noreferrer">Open support ↗</a>{:else if claim.ticket_url && isTicket(claim)} · <a href={claim.ticket_url} target="_blank" rel="noopener noreferrer">Open ticket ↗</a>{/if}
 			</p>
+			<div class="row">
+				{#if text.where.startsWith(NEW_VELOCITY)}<a class="go sm" href={FRESHDESK_NEW} target="_blank" rel="noopener noreferrer">Open Velocity support ↗</a>
+				{:else if text.where.startsWith(NEW_SHIPROCKET)}<a class="go sm" href={gmailCompose(SHIPROCKET_SUPPORT_EMAIL, subject, body)} target="_blank" rel="noopener noreferrer">Write in Gmail ↗</a>
+				{:else if claim.ticket_url && isTicket(claim)}<a class="go sm" href={claim.ticket_url} target="_blank" rel="noopener noreferrer">Open ticket ↗</a>{/if}
+				{#if mailThread}<a class="go sm" href={gmailLink(mailThread)} target="_blank" rel="noopener noreferrer">Open Gmail thread ↗</a>{/if}
+			</div>
 			{#if text.subject !== null}
 				<div class="row"><input class="subj" bind:value={subject} aria-label="Subject" /><button class="go" onclick={() => copy(subject, 's')}>{copied === 's' ? 'Copied ✓' : 'Copy'}</button></div>
 			{/if}
@@ -126,16 +142,17 @@
 				<button class="go okb wide" disabled={busy} onclick={() => open('approve')}>Mark approved in DRC</button>
 			{:else}
 				<button class="go accb wide" disabled={busy} onclick={() => act('follow_up', {}, `Followed up: next in ${Math.round(followHours / 24)} days`)}>
-					✓ Followed up{isTicket(claim) && claim.ticket_ref ? ` (ticket ${claim.ticket_ref})` : ''}
+					✓ Followed up{onTicket(claim) ? ` (ticket ${claim.ticket_ref})` : ''}
 				</button>
 			{/if}
 		{/if}
 
 		<div class="more">
-			{#if mode !== 'main'}<button class="lnk" onclick={() => (mode = 'main')}>← Back</button>{/if}
-			{#if mode !== 'withdraw'}<button class="lnk" onclick={() => open('withdraw')}>Parcel arrived? Withdraw</button>{/if}
-			{#if mode !== 'approve' && claim.status !== 'approved' && st.kind !== 'courier_approved'}<button class="lnk" onclick={() => open('approve')}>Approved</button>{/if}
-			{#if mode !== 'credit'}<button class="lnk" onclick={() => open('credit')}>Credit received</button>{/if}
+			{#if mode !== 'main'}<button class="go sm" onclick={() => (mode = 'main')}>← Back</button>{/if}
+			{#if mode !== 'withdraw'}<button class="go sm" onclick={() => open('withdraw')}>Parcel arrived? Withdraw</button>{/if}
+			{#if mode !== 'approve' && claim.status !== 'approved' && st.kind !== 'courier_approved'}<button class="go sm" onclick={() => open('approve')}>Approved</button>{/if}
+			{#if mode !== 'credit'}<button class="go sm" onclick={() => open('credit')}>Credit received</button>{/if}
+			{#if mode !== 'reject' && claim.status !== 'approved'}<button class="go sm badt" onclick={() => open('reject')}>Rejected</button>{/if}
 		</div>
 		{#if err}<p class="err" role="alert">{err}</p>{/if}
 	</div>
@@ -150,7 +167,7 @@
 	.t-acc { border-color: var(--acc); }
 	.fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 	.meta, .where { margin: 0; }
-	.where a, .lnk { color: var(--acc); font-weight: 700; }
+	.where a { color: var(--acc); font-weight: 700; }
 	.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	.go { min-height: 42px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: inherit; }
 	.go:disabled { opacity: 0.55; cursor: default; }
@@ -163,7 +180,12 @@
 	.subj { font-weight: 600; }
 	.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 	label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-	.more { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 2px; }
-	.lnk { border: 0; background: none; padding: 4px 0; font-size: 13px; cursor: pointer; }
+	.more { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+	.sm { min-height: 36px; padding: 0 12px; font-size: 13px; color: var(--acc); text-decoration: none; }
+	.badt { color: var(--bad); border-color: var(--bad); }
+	.badb { background: var(--bad); border-color: var(--bad); color: #fff; }
+	.seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); align-self: flex-start; }
+	.seg button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: none; font-weight: 700; font-size: 13px; cursor: pointer; color: inherit; }
+	.seg .on { background: var(--ink, #111); color: #fff; }
 	.err { color: var(--bad); font-weight: 600; font-size: 13px; margin: 0; }
 </style>
