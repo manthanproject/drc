@@ -37,7 +37,15 @@ export async function ingestMail(raw: unknown) {
 	// an older message saved without a ticket no. gets it now that its thread is known
 	const known = [...byThread.entries()];
 	for (const [thread, no] of known) await db().from('ticket_mail').update({ ticket_no: no }).eq('thread_id', thread).is('ticket_no', null);
-	return { received: list.length, saved: data?.length ?? 0, skipped };
+	// 0031: our emails count as follow-ups, their "in progress" replies pause the reminder. Never blocks saving the mail.
+	const ids = (data ?? []).map((x) => x.gmail_id as string);
+	let follow: { followed_up?: number; paused?: number; error?: string } = {};
+	if (ids.length) {
+		const f = await db().rpc('mail_follow_up', { p_ids: ids });
+		follow = f.error ? { error: f.error.message } : ((f.data ?? {}) as typeof follow);
+		if (f.error) console.error('mail_follow_up', f.error.message);
+	}
+	return { received: list.length, saved: data?.length ?? 0, skipped, follow };
 }
 
 /** Mark a ticket's courier emails read. */

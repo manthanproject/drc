@@ -68,6 +68,17 @@ export function describe(e: EventRow): { text: string; who: string; muted: boole
 		}
 		case 'undo':
 			return { text: `Undo, back to ${stageName(p.restored_stage)}`, who, muted: false };
+		case 'mail_follow_up': {
+			const n = Number(p.n ?? 1);
+			const nth = n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
+			const to = p.courier === 'shiprocket' ? 'Shiprocket' : 'Velocity';
+			return { text: `Followed up by email to ${to} (${nth} time)${p.ticket_no ? ` on ticket ${p.ticket_no}` : ''}${p.subject ? `: "${p.subject}"` : ''}`, who: 'Gmail', muted: false };
+		}
+		case 'mail_reply_wait': {
+			const from = p.courier === 'shiprocket' ? 'Shiprocket' : 'Velocity';
+			const what = p.kind === 'in_progress' ? 'it is in progress' : 'an update';
+			return { text: `${from} replied with ${what}${p.ticket_no ? ` on ticket ${p.ticket_no}` : ''}: next follow-up ${p.next ? dateShort(p.next) : 'in 2 days'}`, who: from, muted: true };
+		}
 		case 'manual_stage':
 			return { text: `Moved to ${stageName(p.to)}${p.why ? ` (${p.why})` : ''}`, who: 'Staff (SQL)', muted: false };
 		case 'status_change':

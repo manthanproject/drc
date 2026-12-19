@@ -3,6 +3,7 @@
 	import { inr } from '#lib/dashboard.ts';
 	import { cleanTicketRef } from '#lib/tickets.ts';
 	import type { DeskCourier, PlanRow } from '#lib/ticket-desk.ts';
+	import { gmailCompose, SHIPROCKET_SUPPORT_EMAIL, VELOCITY_SUPPORT_EMAIL } from '#lib/followups.ts';
 
 	let {
 		prefill = '',
@@ -153,6 +154,10 @@
 
 		{#if okRows.length}
 			<p class="small"><b>{okRows.length}</b> parcel{okRows.length > 1 ? 's' : ''} go on the ticket · <b>{inr(okValue)}</b></p>
+			<div class="mailrow">
+				<a class="b2 solid" href={gmailCompose(courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL, subject, body)} target="_blank" rel="noopener noreferrer">Write in Gmail ↗</a>
+				<span class="small muted">Opens an email to {courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL} with the text below. Send it, then type the ticket no. they reply with.</span>
+			</div>
 			<details class="txt">
 				<summary>Ticket text to paste</summary>
 				<div class="tl"><span class="small muted">Subject</span><button class="ghost sm" onclick={() => copy(subject, 'subject')}>{copied === 'subject' ? 'Copied' : 'Copy subject'}</button></div>
@@ -202,6 +207,10 @@
 	.txt { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
 	.txt summary { font-weight: 700; font-size: 13.5px; cursor: pointer; }
 	.tl { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 4px; }
+	.mailrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+	.mailrow span { flex: 1; min-width: 200px; }
+	.mailrow .b2 { display: inline-flex; align-items: center; text-decoration: none; }
+	.b2.solid { background: var(--acc); color: #fff; }
 	.body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }
 	.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 	.err { margin: 0; color: var(--bad); font-weight: 600; }

@@ -2,7 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { rtoHref } from '#lib/scan.ts';
-	import { ACTION_GROUPS, actionGroup, actionWhat, ageText, inr, orderLabel, windowText, type ActionGroup, type ActionItem } from '#lib/dashboard.ts';
+	import { ACTION_GROUPS, actionGroup, actionWhat, ageText, chasedToday, inr, orderLabel, windowText, type ActionGroup, type ActionItem } from '#lib/dashboard.ts';
 
 	/** PC table of Needs action. `limit` shows the first N with a "Show all" link (Home). */
 	let { items, limit = 0, title = 'Needs action today' }: { items: ActionItem[]; limit?: number; title?: string } = $props();
@@ -56,7 +56,7 @@
 			<div class="grid row">
 				<span class="dot" style="background: var(--{i.tone === 'mute' ? 'muted' : i.tone})"></span>
 				<span class="ord">{#if i.rto}<a href={rtoHref(i.rto.id, from)}>{orderLabel(i.rto)}</a>{:else}—{/if}{#if i.nonDropy} <span class="pill p-mute">non-Dropy</span>{/if}</span>
-				<span class="what"><b>{actionWhat(i)}</b><small title={i.detail}>{i.detail}</small></span>
+				<span class="what"><b>{actionWhat(i)}{#if chasedToday(i)} <span class="pill p-ok">Followed up today</span>{/if}</b><small title={i.detail}>{i.detail}</small></span>
 				<span class="small muted">{ageText(i)}</span>
 				<span class="money r">{inr(i.amount)}</span>
 				<span>{#if win}<span class="pill {winTone(i)}">{win}</span>{:else}<span class="muted">—</span>{/if}</span>

@@ -103,6 +103,8 @@ export interface Claim {
 	ticket_ref?: string | null;
 	next_follow_up_at?: string | null;
 	follow_ups?: number | null;
+	/** when we last chased it (a click on Followed up, or our email to the courier: 0031) */
+	last_follow_up_at?: string | null;
 	/** closed claims: how they ended (credited_full, short_paid_accepted, withdrawn, written_off, rejected_final) */
 	close_result?: string | null;
 }
@@ -269,6 +271,8 @@ export interface ActionItem {
 	tone: Tone;
 	href: string | null;
 	nonDropy: boolean;
+	/** claims: when we last chased the courier (click or email), for the "Followed up today" pill */
+	chasedAt?: string | null;
 }
 
 const carrierOf = (r: Rto) => r.carrier_name || (r.courier === 'velocity' ? 'Velocity' : r.courier === 'shiprocket' ? 'Shiprocket' : 'Courier');
@@ -362,17 +366,18 @@ export function needsAction(rtos: Rto[], claims: Claim[], rules: Rules, now: num
 				const have = out.find((i) => i.key === key);
 				if (have) {
 					have.amount += owed;
+					if ((c.last_follow_up_at ?? '') > (have.chasedAt ?? '')) have.chasedAt = c.last_follow_up_at;
 					have.detail = have.detail.replace(/^\d+ parcels?/, (m) => `${parseInt(m) + 1} parcels`);
 					continue;
 				}
-				push({ key, kind: 'follow_up', rto: r, title: `Ticket ${ticket} follow up`, detail: `1 parcel · no update since ${dateShort(c.raised_at)}`,
-					amount: owed, ageDays: null, ageNote: c.raised_at ? `Raised ${dateShort(c.raised_at)}` : undefined, ...windowFields(null, now) });
+				push({ key, kind: 'follow_up', rto: r, title: `Ticket ${ticket} follow up`, detail: `1 parcel · no update since ${dateShort(c.last_follow_up_at ?? c.raised_at)}`,
+					amount: owed, ageDays: null, ageNote: c.raised_at ? `Raised ${dateShort(c.raised_at)}` : undefined, chasedAt: c.last_follow_up_at ?? null, ...windowFields(null, now) });
 				continue;
 			}
 			push({ key: `fu-${c.id}`, kind: st.kind === 'rejected' ? 'rejected' : st.kind === 'courier_approved' ? 'courier_approved' : 'follow_up', rto: r,
 				title: `${label} ${st.kind === 'rejected' ? 'dispute rejected' : st.kind === 'courier_approved' ? 'approved by courier' : 'follow up'}`,
-				detail: st.kind === 'rejected' ? 'Velocity rejected it: escalate with a ticket' : st.kind === 'courier_approved' ? 'Mark it approved, then chase the credit note' : `Raised ${dateShort(c.raised_at)}, no update yet`,
-				amount: owed, ageDays: null, ageNote: c.raised_at ? `Raised ${dateShort(c.raised_at)}` : undefined, ...windowFields(null, now) });
+				detail: st.kind === 'rejected' ? 'Velocity rejected it: escalate with a ticket' : st.kind === 'courier_approved' ? 'Mark it approved, then chase the credit note' : c.last_follow_up_at ? `Raised ${dateShort(c.raised_at)}, last chased ${dateShort(c.last_follow_up_at)}` : `Raised ${dateShort(c.raised_at)}, no update yet`,
+				amount: owed, ageDays: null, ageNote: c.raised_at ? `Raised ${dateShort(c.raised_at)}` : undefined, chasedAt: c.last_follow_up_at ?? null, ...windowFields(null, now) });
 		} else if (c.status === 'draft' && c.deadline_at) {
 			push({ key: `cw-${c.id}`, kind: 'claim_window', rto: r, title: `${label} claim window`,
 				detail: `${(() => { const d = latestDispute(r); return d ? `Velocity: ${disputeStatus(d.status).label} · ` : ''; })()}Follow up by ${dateShort(c.deadline_at)}`, amount: owed, ageDays: null,
@@ -394,6 +399,14 @@ export function sortAction(items: ActionItem[]): ActionItem[] {
 
 export const windowText = (i: ActionItem): string | null =>
 	i.daysLeft !== null ? (i.daysLeft === 0 ? 'Last day' : `${i.daysLeft} d left`) : i.windowClosed ? 'Window closed' : null;
+
+/** True when the claim was chased (clicked or emailed) on the same IST day as `now`. */
+export const chasedToday = (i: Pick<ActionItem, 'chasedAt'>, now: number = Date.now()): boolean => {
+	const t = ms(i.chasedAt ?? null);
+	if (t === null) return false;
+	const day = (x: number) => new Date(x + IST).toISOString().slice(0, 10);
+	return day(t) === day(now);
+};
 
 export const ageText = (i: ActionItem): string => i.ageNote ?? (i.ageDays === null ? 'no tracking date' : agoDays(i.ageDays));
 

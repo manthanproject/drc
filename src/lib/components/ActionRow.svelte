@@ -2,7 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { rtoHref } from '#lib/scan.ts';
-	import { inr, windowText, ageText, type ActionItem } from '#lib/dashboard.ts';
+	import { inr, windowText, ageText, chasedToday, type ActionItem } from '#lib/dashboard.ts';
 	let { item }: { item: ActionItem } = $props();
 	const win = $derived(windowText(item));
 	const winTone = $derived(item.daysLeft !== null ? (item.daysLeft <= 2 ? 'p-bad' : 'p-warn') : 'p-mute');
@@ -36,6 +36,7 @@
 		<div class="t">
 			{item.title}
 			{#if item.nonDropy}<span class="pill p-mute">non-Dropy</span>{/if}
+			{#if chasedToday(item)}<span class="pill p-ok">Followed up today</span>{/if}
 		</div>
 		<div class="d">{item.detail}</div>
 		<div class="d">{ageText(item)}</div>

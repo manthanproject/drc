@@ -45,6 +45,8 @@ export const isTicket = (c: Pick<FollowClaim, 'channel'>) => c.channel === 'supp
 
 /** Shiprocket claims live on an email ticket (support@shiprocket.com), never on Velocity's Freshdesk. */
 export const SHIPROCKET_SUPPORT_EMAIL = 'support@shiprocket.com';
+/** Velocity's ticket inbox: an email here opens a support ticket (the reply carries its [#ticket no.]). */
+export const VELOCITY_SUPPORT_EMAIL = 'support.shipping@velocity.in';
 const isShiprocket = (c: Pick<FollowClaim, 'courier'>) => c.courier === 'shiprocket';
 /** The claim has a courier ticket to reply on: a Velocity support ticket, or any Shiprocket ticket no. */
 export const onTicket = (c: Pick<FollowClaim, 'channel' | 'courier' | 'ticket_ref'>) => !!c.ticket_ref && (isTicket(c) || isShiprocket(c));
