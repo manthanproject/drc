@@ -53,6 +53,15 @@ export function shiprocketDeadline(rtoDeliveredAt: string | null | undefined): s
 }
 export const SHIPROCKET_APP = 'https://app.shiprocket.in/';
 
+/** Shiprocket's claim form says "max 25 MB" but rejects videos over about 10 MB (tested 19 Dec 2026: 8.7 MB went
+ *  through, 11.9 / 14.4 / 15.4 / 19.9 MB failed). DRC keeps Shiprocket videos under 9 MB. */
+export const SHIPROCKET_VIDEO_MAX = 9 * 1024 * 1024;
+/** Video bitrate DRC records Shiprocket parcels at: about 1 minute fits under the limit, labels stay readable. */
+export const SHIPROCKET_VIDEO_BPS = 1_100_000;
+/** Can this saved video go straight into Shiprocket's claim form? */
+export const shiprocketVideoOk = (mime: string | null | undefined, size: number | null | undefined) =>
+	!!size && size <= SHIPROCKET_VIDEO_MAX && /mp4|quicktime/.test(String(mime ?? ''));
+
 const REASON_LABEL: Record<string, string> = {
 	mdnd: 'MDND',
 	wrong_product: 'Wrong product',

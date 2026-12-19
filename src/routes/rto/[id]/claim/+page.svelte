@@ -4,11 +4,13 @@
 	import { page } from '$app/state';
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import VideoRecorder from '#lib/components/VideoRecorder.svelte';
+	import VideoFixer from '#lib/components/VideoFixer.svelte';
+	import { fixVideoHeader } from '#lib/video-fix.ts';
 	import CollageCapture from '#lib/components/CollageCapture.svelte';
 	import ArrivedClaim from '#lib/components/ArrivedClaim.svelte';
 	import UndoBar from '#lib/components/UndoBar.svelte';
 	import { staleClaim } from '#lib/stale-claim.ts';
-	import { REASONS, EVIDENCE, COLLAGE_SHOTS, velocityDisputeType, reasonOf, claimReasonLabel, claimStatus, type ReasonKey } from '#lib/claims.ts';
+	import { REASONS, EVIDENCE, COLLAGE_SHOTS, velocityDisputeType, reasonOf, claimReasonLabel, claimStatus, SHIPROCKET_VIDEO_MAX, SHIPROCKET_VIDEO_BPS, shiprocketVideoOk, type ReasonKey } from '#lib/claims.ts';
 	import { claimReturn, withUndo, undoFromUrl } from '#lib/scan.ts';
 	import { asinOf } from '#lib/products.ts';
 	import { inr, num, orderLabel, paymentBreakdown } from '#lib/dashboard.ts';
@@ -43,6 +45,9 @@
 	type Kind = (typeof EVIDENCE)[number]['kind'];
 	let media = $state<Record<Kind, Up>>({ unboxing_video: idle(), collage: idle() });
 	let recorder = $state(false);
+	const sr = $derived(r.courier === 'shiprocket'); // Shiprocket's form takes videos up to about 10 MB
+	let lastVideo = $state<File | null>(null); // the video just uploaded, for "Make Shiprocket copy"
+	let fixer = $state(false);
 	let collageOpen = $state(false);
 	let shots = $state<(File | null)[]>(COLLAGE_SHOTS.map(() => null));
 	const stamp = $derived({ order: orderLabel(r).replace(/^#/, 'Dropy-'), awb: r.forward_awb ?? null, courier: r.carrier_name ?? null, what: `${r.kind === 'customer_return' ? 'Return' : 'RTO'} claim evidence` });
@@ -120,6 +125,11 @@
 	}
 
 	async function upload(kind: Kind, file: File) {
+		if (kind === 'unboxing_video') {
+			media[kind] = { state: 'uploading', pct: 0 };
+			file = await fixVideoHeader(file); // DRC/Chrome recordings: rebuild the 0-second header (same video)
+			lastVideo = file;
+		}
 		const type = file.type || (kind === 'unboxing_video' ? 'video/mp4' : 'image/jpeg');
 		const old = media[kind].preview;
 		if (old) URL.revokeObjectURL(old);
@@ -272,7 +282,8 @@
 								<span class="evtxt">
 									<b>{e.label}</b>
 									{#if m.state === 'uploading'}<span class="bar"><span style="transform: scaleX({m.pct / 100})"></span></span><small class="muted">Uploading {m.pct}%</small>
-									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}</small>
+									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}{e.video && sr && shiprocketVideoOk(m.mime, m.size) ? ' · Ready for Shiprocket ✓' : ''}</small>
+										{#if e.video && sr && !shiprocketVideoOk(m.mime, m.size)}<small class="bad">Too big for Shiprocket (takes up to about 10 MB)</small>{/if}
 									{:else if m.state === 'error'}<small class="bad">{m.err}</small>{/if}
 								</span>
 								<span class="evact">
@@ -292,6 +303,7 @@
 							{#if m.state !== 'uploading'}
 								<div class="alt">
 									{#if e.video}
+										{#if sr && m.state === 'done' && !shiprocketVideoOk(m.mime, m.size)}<button type="button" class="fixb" onclick={() => (fixer = true)}>Make Shiprocket copy</button>{/if}
 										<button type="button" class="link" onclick={() => inputs.video?.click()}>Camera app</button>
 										<button type="button" class="link" onclick={() => inputs.videoFile?.click()}>Choose file</button>
 									{:else}
@@ -336,6 +348,8 @@
 
 {#if recorder}
 	<VideoRecorder
+		limitBytes={sr ? SHIPROCKET_VIDEO_MAX : null}
+		bitrate={sr ? SHIPROCKET_VIDEO_BPS : undefined}
 		onclose={() => (recorder = false)}
 		onfile={(f) => {
 			recorder = false;
@@ -344,7 +358,26 @@
 	/>
 {/if}
 
+{#if fixer}
+	<div class="fixsheet" role="dialog" aria-modal="true" aria-label="Make a Shiprocket copy">
+		<div class="fixin">
+			<VideoFixer
+				file={lastVideo}
+				onclose={() => (fixer = false)}
+				onresult={(f) => {
+					fixer = false;
+					upload('unboxing_video', f);
+				}}
+			/>
+		</div>
+	</div>
+{/if}
+
 <style>
+	.fixsheet { position: fixed; inset: 0; z-index: 60; display: grid; place-items: end center; padding: 12px; background: rgba(15, 17, 20, 0.45); animation: drc-fade 0.2s ease-out; }
+	.fixin { width: min(640px, 100%); max-height: calc(100dvh - 24px); overflow: auto; padding-bottom: env(safe-area-inset-bottom, 0px); }
+	@media (min-width: 720px) { .fixsheet { place-items: center; } }
+	.fixb { height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--bad); background: var(--surface); color: var(--bad); font-weight: 700; font-size: 13px; cursor: pointer; }
 	.back { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 22px; flex: none; }
 	.topbar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.cols, .col { display: flex; flex-direction: column; gap: 12px; }

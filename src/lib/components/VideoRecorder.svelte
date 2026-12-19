@@ -4,13 +4,19 @@
 	import { Torch, backCamera } from '#lib/torch.svelte.ts';
 
 	// In-app unboxing recorder: back camera at 720p, ~2 Mbps (≈12 MB for 40 s instead of ~42 MB from the camera app).
-	let { onfile, onclose }: { onfile: (f: File) => void; onclose: () => void } = $props();
+	// limitBytes: Shiprocket parcels (its form takes about 10 MB): live size + "wrap up" nudge. bitrate: lower for them.
+	let { onfile, onclose, limitBytes = null, bitrate = 2_000_000 }: { onfile: (f: File) => void; onclose: () => void; limitBytes?: number | null; bitrate?: number } = $props();
 
 	const MAX_SECS = 300;
 	let video = $state<HTMLVideoElement>();
 	let phase = $state<'starting' | 'ready' | 'recording' | 'error'>('starting');
 	let errText = $state('');
 	let secs = $state(0);
+	let bytes = $state(0);
+	// the recorder hands over data every few seconds: until then, estimate from the bitrate
+	const size = $derived(Math.max(bytes, (secs * (bitrate + 64_000)) / 8));
+	const near = $derived(!!limitBytes && size >= limitBytes * 0.8);
+	const over = $derived(!!limitBytes && size >= limitBytes);
 	let stream: MediaStream | null = null;
 	let rec: MediaRecorder | null = null;
 	let chunks: Blob[] = [];
@@ -69,8 +75,13 @@
 		if (!stream || torch.hunting) return;
 		const mimeType = pickType();
 		chunks = [];
-		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 2_000_000, audioBitsPerSecond: 64_000 });
-		rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+		bytes = 0;
+		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrate, audioBitsPerSecond: 64_000 });
+		rec.ondataavailable = (e) => {
+			if (!e.data.size) return;
+			chunks.push(e.data);
+			bytes += e.data.size;
+		};
 		rec.onstop = () => {
 			const type = rec?.mimeType || mimeType || 'video/webm';
 			const ext = type.includes('mp4') ? 'mp4' : 'webm';
@@ -131,12 +142,17 @@
 	<video bind:this={video} muted playsinline></video>
 	<div class="top">
 		<button class="x" onclick={cancel}>Cancel</button>
-		{#if phase === 'recording'}<span class="live"><span class="dot"></span>{mmss(secs)}</span>{:else}<span class="hint">720p</span>{/if}
+		{#if phase === 'recording'}<span class="live" class:near class:over><span class="dot"></span>{mmss(secs)}{limitBytes ? ` · ${(size / 1048576).toFixed(1)} MB` : ''}</span>{:else}<span class="hint">720p{limitBytes ? ' · Shiprocket: keep it under about 1 min' : ''}</span>{/if}
 	</div>
 	{#if phase === 'error'}
 		<div class="errbox">{errText}<button class="x" onclick={cancel}>Close</button></div>
 	{:else}
-		<div class="tip" role={torch.note ? 'status' : undefined}>{torch.note || (phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.')}</div>
+		<div class="tip" class:near class:over role={torch.note || near ? 'status' : undefined}>
+			{#if torch.note}{torch.note}
+			{:else if over}Over Shiprocket's limit. Stop now; DRC can shrink it after.
+			{:else if near}Wrap up now: Shiprocket takes videos up to about 9 MB.
+			{:else}{phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.'}{/if}
+		</div>
 		<div class="bottom">
 			<!-- while recording only on/off: switching to another camera would break the video -->
 			<div class="side">{#if phase === 'ready' ? torch.show : phase === 'recording' && torch.can}<TorchButton {torch} hunt={phase === 'ready'} />{/if}</div>
@@ -158,6 +174,8 @@
 	.x { height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.4); background: rgba(0, 0, 0, 0.45); color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; }
 	.hint { font-size: 13px; opacity: 0.8; }
 	.live { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); font-weight: 700; font-variant-numeric: tabular-nums; }
+	.live.near, .tip.near { background: #8a5a06; }
+	.live.over, .tip.over { background: #b33522; }
 	.dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
 	.tip { margin: auto 16px 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); font-size: 14px; text-align: center; }
 	.bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }

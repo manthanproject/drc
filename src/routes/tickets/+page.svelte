@@ -191,6 +191,7 @@
 			{#if followNow}<span class="pill p-bad">{followNow} to follow up now</span>{/if}
 			<span class="pill p-warn">{counts.open} open · {inr(openValue)}</span>
 			<span class="grow"></span>
+			<a class="fixbtn" href="/fix-video">Fix a video</a>
 			<button class="newbtn" onclick={() => openSheet()}>New ticket</button>
 		</div>
 		<p class="lead muted">Every courier ticket and the parcels on it. Raise the ticket in Velocity or Shiprocket, then save its number here on all the parcels at once.</p>
@@ -363,6 +364,7 @@
 	.head h1 { margin: 0 6px 0 0; font-size: 26px; letter-spacing: -0.02em; }
 	.grow { flex: 1; }
 	.lead { margin: 0; font-size: 13.5px; max-width: 70ch; }
+	.fixbtn { display: inline-flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 700; text-decoration: none; }
 	.newbtn { height: 42px; padding: 0 20px; border-radius: 12px; border: 0; background: var(--acc); color: var(--acc-ink); font-weight: 700; cursor: pointer; }
 	.filters { display: flex; flex-wrap: wrap; gap: 6px; }
 	.filters button { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 13px; cursor: pointer; }
