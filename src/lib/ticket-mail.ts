@@ -90,9 +90,15 @@ const decode = (s: string) =>
 	s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 		.replace(/\s+/g, ' ').trim();
 
+/** "has not been approved", "beyond the stipulated TAT", "after the escalation window": a no, even with "approved" in it. */
+const NO = /\b(?:not|never)\s+(?:been\s+|be\s+)?approved\b|cannot be approved|unable to approve|beyond (?:the )?(?:\w+ )?(?:tat|timeline|window)|after the [\w'\- ]{0,30}escalation window/i;
+/** Scan names, not decisions: "RTO Approved" is a courier scan. */
+const scanNames = (t: string) => t.replace(/[“"']?\brto approved\b[”"']?/gi, ' ');
+
 export function rowTone(status: string): RowTone {
-	if (/reject|beyond tat|declined|not possible|raised after 48|unable/i.test(status)) return 'bad';
-	if (/approv|credit|settle|refund|accepted|paid/i.test(status)) return 'ok';
+	const s = scanNames(status);
+	if (NO.test(s) || /reject|beyond tat|declined|not possible|raised after 48|unable/i.test(s)) return 'bad';
+	if (/approv|credit|settle|refund|accepted|paid|in your favou?r/i.test(s)) return 'ok';
 	if (/progress|raised with|investigat|pending|review|escalat|exception/i.test(status)) return 'warn';
 	return 'mute';
 }
@@ -113,9 +119,25 @@ export function awbRows(html: string): AwbRow[] {
 	return out;
 }
 
+/** Velocity's plain-text updates: "AWB: 7D144184948 – The claim has not been approved … AWB: 1538… – under investigation". */
+export function awbTextRows(text: string): AwbRow[] {
+	const out: AwbRow[] = [];
+	const seen = new Set<string>();
+	const re = /\bAWB(?: No\.?)?:?\s*([A-Z0-9]{8,20})\s*[–—-]\s*([\s\S]*?)(?=\bAWB(?: No\.?)?:?\s*[A-Z0-9]{8,20}\s*[–—-]|\n\s*\n|$)/gi;
+	for (const m of String(text ?? '').matchAll(re)) {
+		const awb = m[1].toUpperCase();
+		if (!/\d{6}/.test(awb) || seen.has(awb)) continue;
+		const status = m[2].replace(/\s+/g, ' ').trim().slice(0, 200);
+		if (!status) continue;
+		seen.add(awb);
+		out.push({ awb, status, tone: rowTone(status) });
+	}
+	return out;
+}
+
 /** What the courier's reply means for us. A request for details comes first; then row-level results win over wording. */
 export function kindOf(body: string, rows: AwbRow[]): MailKind {
-	const t = body.toLowerCase();
+	const t = scanNames(body.toLowerCase());
 	if (/non-working hours|we have received your (email|request)|ticket with id \d+ has been created/.test(t)) return 'ack';
 	if (/not received a response|proceeding to close|closed due to no response|close this ticket as we/.test(t)) return 'closed';
 	// a request for proof beats any table: the ticket closes if nobody answers
@@ -127,8 +149,8 @@ export function kindOf(body: string, rows: AwbRow[]): MailKind {
 		if (tones.has('warn')) return 'in_progress';
 		return 'update';
 	}
-	if (/\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|raised after 48 hours/.test(t)) return 'rejected';
-	if (/\bapproved\b|credit note (has been|will be|is) (issued|raised|processed)|will be credited|has been settled/.test(t)) return 'approved';
+	if (NO.test(t) || /\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|raised after 48 hours/.test(t)) return 'rejected';
+	if (/\bapproved\b|credit note (has been|will be|is) (issued|raised|processed)|will be credited|has been settled|\b(?:closed|closure) in your favou?r/.test(t)) return 'approved';
 	if (/in progress|being raised with|escalated (this|the)|7-10 working days|kindly allow us|re-escalated/.test(t)) return 'in_progress';
 	return 'update';
 }
@@ -156,7 +178,8 @@ export function parseMail(m: RawMail): MailRow | null {
 	if (!courier || !m.id || !m.thread_id || Number.isNaN(Date.parse(m.date))) return null;
 	if (!out && (SURVEY.test(m.subject ?? '') || SURVEY.test((m.text ?? '').slice(0, 600)))) return null;
 	const body = replyText(m.text ?? decode(m.html ?? ''));
-	const rows = out ? [] : awbRows(m.html ?? '');
+	let rows = out ? [] : awbRows(m.html ?? '');
+	if (!out && !rows.length) rows = awbTextRows(body);
 	const kind: MailKind = out ? 'ours' : kindOf(body, rows);
 	const received = new Date(Date.parse(m.date)).toISOString();
 	const ticketNo = ticketNoOf(m);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMail, mailState, ticketNoOf, replyText, awbRows, kindOf, type MailRow } from '../src/lib/ticket-mail.ts';
+import { parseMail, mailState, ticketNoOf, replyText, awbRows, awbTextRows, kindOf, rowTone, type MailRow } from '../src/lib/ticket-mail.ts';
 
 // shapes copied from real admin@dropy.in mails (9 Dec 2026), trimmed
 const VEL_TAG = (n: string) => `<span title="fd_tkt_identifier" style='font-size:0px'>${n}:3889684</span>`;
@@ -151,4 +151,24 @@ test('claim → Gmail thread: ticket no. first, else an email naming the AWB, sa
 	assert.deepEqual(claimThreads([{ id: 'b', courier: 'shiprocket', ticket_ref: null }], rows, '14326362309730'), { b: 'T-new' }, 'no ticket: newest email with the AWB');
 	assert.deepEqual(claimThreads([{ id: 'c', courier: 'velocity', ticket_ref: null }], rows, '14326362309730'), {}, 'other courier ignored');
 	assert.deepEqual(claimThreads([{ id: 'd', courier: 'velocity', ticket_ref: '128400' }], rows, null), { d: 'T-vel' });
+});
+
+test('"not approved", late-window and "RTO Approved" scans are not approvals', () => {
+	// Velocity #133292: one AWB turned down as late, the other still under investigation
+	const v133292 =
+		'Dear Seller, Greetings from Velocity! With regard to your concerns about the below-mentioned waybills, please find the latest updates: AWB: 7D144184948 – The claim has not been approved by the courier partner as it was raised beyond the stipulated TAT. Hence, the case has been closed. AWB: 153897250033922 – The shipment is currently under investigation. Once the investigation is completed, the final closure will be updated directly on your seller panel. Thank you for your patience and understanding.';
+	const rows = awbTextRows(v133292);
+	assert.deepEqual(rows.map((r) => [r.awb, r.tone]), [['7D144184948', 'bad'], ['153897250033922', 'warn']]);
+	assert.equal(kindOf(v133292, rows), 'in_progress');
+	assert.equal(kindOf('AWB 7D144184948: the claim has not been approved as it was raised beyond the stipulated TAT.', []), 'rejected');
+	// Velocity #133354: "RTO Approved" is a scan name
+	assert.equal(kindOf('Hi team, RTO was initiated for AWB 7D146858255 on 19 Dec 2026. The latest available RTO scan was “RTO Approved” at Bhandup Branch, Mumbai, on 19 Dec 2026.', []), 'update');
+	// Shiprocket: reported beyond the prescribed timeline
+	assert.equal(kindOf('Upon reviewing the case, we found that the concern was reported beyond the prescribed timeline. Since the request was received after this timeline, we are unable to proceed further with the investigation.', []), 'rejected');
+	// Velocity: raised after the courier's 72-hour escalation window
+	assert.equal(rowTone("Raised after the escalation window This request was raised after the courier's 72-hour escalation window from delivery"), 'bad');
+	// Velocity #4977: closed in our favour
+	assert.equal(kindOf('the case is being processed for closure in your favor, and the same is expected to be completed within the next 48–72 working hours.', []), 'approved');
+	assert.equal(kindOf('The shipment will be closed in your favour within the next 48–72 working hours.', []), 'approved');
+	assert.equal(kindOf('Your claims have been approved.', []), 'approved', 'a real approval still counts');
 });
