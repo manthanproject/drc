@@ -16,7 +16,7 @@
 
 	let { data }: PageProps = $props();
 
-	type Filter = 'open' | 'credit' | 'closed' | 'all';
+	type Filter = 'drafts' | 'open' | 'credit' | 'closed' | 'all';
 	let filter = $state<Filter>('open');
 	let openKey = $state<string | null>(null);
 	let sheet = $state<{ prefill: string; ref: string; courier: DeskCourier; n: number } | null>(null);
@@ -29,10 +29,14 @@
 	let closeNote = $state('');
 	let sheetN = 0;
 
+	// drafted replies: ready in Gmail, or waiting for one answer from JD
+	const dcOf = (t: TicketSummary) => data.drafts[t.key] ?? null;
+	const draftish = (t: TicketSummary) => dcOf(t)?.draft?.status === 'ready' || dcOf(t)?.need?.need === 'pod_remarks';
 	const inFilter = (t: TicketSummary, f: Filter) =>
-		f === 'all' || (f === 'open' ? ['reply_now', 'replied', 'follow_now', 'waiting'].includes(t.state) : f === 'credit' ? t.state === 'credit_due' : t.state === 'closed');
+		f === 'all' || (f === 'drafts' && draftish(t)) || (f === 'open' ? ['reply_now', 'replied', 'follow_now', 'waiting'].includes(t.state) : f === 'credit' ? t.state === 'credit_due' : t.state === 'closed');
 	const list = $derived(data.tickets.filter((t) => inFilter(t, filter)));
 	const counts = $derived({
+		drafts: data.tickets.filter((t) => inFilter(t, 'drafts')).length,
 		open: data.tickets.filter((t) => inFilter(t, 'open')).length,
 		credit: data.tickets.filter((t) => inFilter(t, 'credit')).length,
 		closed: data.tickets.filter((t) => inFilter(t, 'closed')).length,
@@ -42,6 +46,7 @@
 	const openValue = $derived(data.tickets.filter((t) => inFilter(t, 'open')).reduce((s, t) => s + t.value, 0));
 
 	onMount(() => {
+		if (page.url.searchParams.get('f') === 'drafts') filter = 'drafts';
 		// Home's "Raise as ticket" opens the sheet with the missed parcels already pasted
 		const n = page.url.searchParams.get('new');
 		if (n !== null) {
@@ -151,6 +156,17 @@
 		}
 	}
 
+	async function podAnswer(claimIds: string[], answer: 'none' | 'written') {
+		if (busy) return;
+		const b = await post('/api/tickets/pod', { claim_ids: claimIds, answer });
+		if (b) await invalidateAll();
+	}
+	async function draftAct(id: string, action: 'discard' | 'retry') {
+		if (busy) return;
+		const b = await post('/api/tickets/draft', { id, action });
+		if (b) await invalidateAll();
+	}
+
 	async function undoDone() {
 		undo = null;
 		await invalidateAll();
@@ -205,7 +221,7 @@
 		{#if err}<p class="err small" role="alert">{err}</p>{/if}
 
 		<div class="filters" role="group" aria-label="Show">
-			{#each [['open', 'Open'], ['credit', 'Credit due'], ['closed', 'Closed'], ['all', 'All']] as [k, label] (k)}
+			{#each [...(counts.drafts || filter === 'drafts' ? [['drafts', 'Drafts ready']] : []), ['open', 'Open'], ['credit', 'Credit due'], ['closed', 'Closed'], ['all', 'All']] as [k, label] (k)}
 				<button class:on={filter === k} onclick={() => (filter = k as Filter)}>{label} <b>{counts[k as Filter]}</b></button>
 			{/each}
 		</div>
@@ -220,6 +236,7 @@
 							<b class="ref mono">{t.ref}</b>
 							<span class="pill p-mute">{COURIER[t.courier]}</span>
 							<span class="grow"></span>
+							{#if dcOf(t)?.draft?.status === 'ready'}<span class="pill p-ok">✉ Draft ready</span>{:else if dcOf(t)?.need?.need === 'pod_remarks'}<span class="pill p-warn">1 question</span>{/if}
 							{#if rejectedLive(t)}<span class="pill p-bad">Rejected · close?</span>{/if}
 							<span class="pill p-{st.tone}">{st.label}</span>
 						</span>
@@ -238,11 +255,47 @@
 					</button>
 
 					{#if isOpen}
+						{@const dc = dcOf(t)}
 						<div class="detail">
 							{#if rejectedLive(t) && closing !== t.key}
 								<div class="rej">
 									<p class="small"><b>{COURIER[t.courier]} rejected this on {whenShort(t.mail!.lastIn!.received_at)}.</b> If you are not reopening it, close the open claims as rejected.</p>
 									<button class="b2 danger solid" onclick={() => closeAsRejected(t)}>Close as rejected</button>
+								</div>
+							{/if}
+							{#if dc?.need?.need === 'pod_remarks'}
+								<div class="dq">
+									<p class="small"><b>{dc.need.text}</b> DRC drafts the reply with your answer.</p>
+									<div class="arow">
+										<button class="b2 solid" disabled={busy} onclick={() => podAnswer(dc.need!.claimIds, 'none')}>No remarks – box was sealed</button>
+										<button class="b2" disabled={busy} onclick={() => podAnswer(dc.need!.claimIds, 'written')}>Yes – remarks written</button>
+									</div>
+								</div>
+							{:else if dc?.need?.need === 'no_evidence' && !dc.draft}
+								<p class="small dqm">{dc.need.text}</p>
+							{/if}
+							{#if dc?.draft}
+								{@const d = dc.draft}
+								<div class="draft" class:failed={d.status === 'failed'}>
+									{#if d.status === 'ready'}
+										<p class="small"><b>✉ Reply drafted</b> · from support@dropy.in · {whenShort(d.at)}</p>
+										{#if d.summary}<p class="small muted">{d.summary}</p>{/if}
+										{#if d.missing.length}<p class="small warnt">Not in the draft (add it, or answer yourself): {d.missing.join('; ')}</p>{/if}
+										{#if d.purpose === 'pod_answer' && d.summary?.includes('remarks written')}<p class="small warnt">Attach the photo of the signed POD in Gmail before sending.</p>{/if}
+										<div class="arow">
+											<a class="b2 solid" href={d.link} target="_blank" rel="noopener">Open draft in Gmail ↗</a>
+											<button class="b2" disabled={busy} onclick={() => draftAct(d.id, 'discard')}>Discard</button>
+										</div>
+									{:else if d.status === 'queued'}
+										<p class="small"><b>Drafting the reply…</b> It shows up in Gmail within about 10 minutes.</p>
+										<div class="arow"><button class="b2" disabled={busy} onclick={() => draftAct(d.id, 'discard')}>Discard</button></div>
+									{:else}
+										<p class="small"><b>Gmail did not take the draft.</b> {d.error ?? ''}</p>
+										<div class="arow">
+											<button class="b2 solid" disabled={busy} onclick={() => draftAct(d.id, 'retry')}>Try again</button>
+											<button class="b2" disabled={busy} onclick={() => draftAct(d.id, 'discard')}>Discard</button>
+										</div>
+									{/if}
 								</div>
 							{/if}
 							{#if t.state === 'reply_now' && t.mail?.lastIn}
@@ -253,7 +306,7 @@
 										{:else if m.kind === 'rejected'}<b>{COURIER[t.courier]} rejected it.</b> You can reopen with reasons and proof until {whenShort(t.mail.replyBy ? new Date(t.mail.replyBy).toISOString() : null)}.
 										{:else}<b>{COURIER[t.courier]} is waiting for your answer</b>{t.mail.replyBy ? ` (by ${whenShort(new Date(t.mail.replyBy).toISOString())})` : ''}. If nobody replies, the ticket closes.{/if}
 									</p>
-									<a class="b2 solid" href={gmailLink(m.thread_id)} target="_blank" rel="noopener">Reply in Gmail ↗</a>
+									{#if dc?.draft?.status !== 'ready'}<a class="b2 solid" href={gmailLink(m.thread_id)} target="_blank" rel="noopener">Reply in Gmail ↗</a>{/if}
 								</div>
 							{/if}
 							{#if arrivedOf(t).length}
@@ -410,6 +463,13 @@
 	.arrived { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--warn-soft); color: #6b4504; }
 	.arrived p { margin: 0; line-height: 1.5; }
 	.arow { display: flex; gap: 8px; flex-wrap: wrap; }
+	.draft { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ok); background: var(--ok-soft); }
+	.draft p { margin: 0; }
+	.draft.failed { border-color: var(--bad); background: var(--bad-soft); }
+	.dq { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--warn); background: var(--warn-soft); }
+	.dq p { margin: 0; }
+	.dqm { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); color: #6b4504; }
+	.warnt { color: #8a5a06; }
 	a.b2 { text-decoration: none; }
 	.b2.sm { height: 32px; padding: 0 12px; font-size: 12.5px; align-self: flex-start; }
 	.cs { margin-left: 6px; font-weight: 600; }

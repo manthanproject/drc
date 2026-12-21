@@ -28,7 +28,7 @@ export interface OtherTicket {
 	gist: string; // its first words
 }
 
-async function mailFor(nos: string[]): Promise<MailRow[]> {
+export async function mailFor(nos: string[]): Promise<MailRow[]> {
 	const out: MailRow[] = [];
 	for (let i = 0; i < nos.length; i += 300) {
 		const { data, error: e } = await db().from('ticket_mail').select(MAIL_COLS).in('ticket_no', nos.slice(i, i + 300)).order('received_at', { ascending: false }).limit(4000);

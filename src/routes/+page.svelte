@@ -57,6 +57,7 @@
 			</div>
 			<a class="open" href="/rtos?f=action">{d.action.length ? 'Open list' : 'All RTOs'}</a>
 			{#if data.srWarn}<p class="srwarn" role="alert">{data.srWarn}</p>{/if}
+			{#if data.draftsReady}<a class="moneyrem draftrem" href="/tickets?f=drafts"><span>{data.draftsReady} courier repl{data.draftsReady > 1 ? 'ies are' : 'y is'} drafted in Gmail, ready to send</span><b class="rbtn">Open drafts</b></a>{/if}
 			{#if data.replyTickets}<a class="moneyrem replyrem" href="/tickets"><span>{data.replyTickets} courier ticket{data.replyTickets > 1 ? 's need' : ' needs'} your reply (asked for details, rejected, or closed for no reply)</span><b class="rbtn">Open Tickets</b></a>{/if}
 			{#if data.money}<a class="moneyrem" href="/money"><span>{data.money.text}</span><b>{data.money.action} →</b></a>{/if}
 		</section>
@@ -155,6 +156,8 @@
 	.srwarn { grid-column: 1 / -1; margin: 0; padding: 10px 14px; border-radius: 14px; background: #fdecea; color: #a1281c; font-size: 13px; font-weight: 600; }
 	.moneyrem { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 14px; border-radius: 14px; background: #fff5e0; color: #7a5300; font-size: 13px; font-weight: 600; }
 	.moneyrem b { color: var(--acc); }
+	.draftrem { align-items: center; background: var(--ok-soft); color: var(--ok); }
+	.draftrem .rbtn { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--ok); background: var(--surface); color: var(--ok); font-weight: 700; }
 	.replyrem { align-items: center; background: var(--bad-soft); color: var(--bad); }
 	.replyrem .rbtn { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--bad); background: var(--surface); color: var(--bad); font-weight: 700; }
 	.hbar { grid-area: bar; display: flex; flex-direction: column; gap: 8px; }
