@@ -21,7 +21,8 @@ export interface DraftParcel {
 	lastMoveAt: string | null; // last courier scan, for lost parcels
 	podRemarks: PodRemarks | null;
 	product: string | null; // what we shipped, for the packing-video line
-	links: { unboxing?: string | null; photos?: string | null; packing?: string | null };
+	/** photos = the collage (or the separate photos of claims before 15 Oct); label = the AWB label photo, full size */
+	links: { unboxing?: string | null; photos?: string | null; label?: string | null; packing?: string | null };
 }
 
 export interface DraftInput {
@@ -52,7 +53,7 @@ export interface DraftPlan {
 
 /** DRC needs one answer from JD before it can draft. */
 export interface DraftNeed {
-	need: 'pod_remarks' | 'no_evidence';
+	need: 'pod_remarks' | 'no_evidence' | 'label_photo';
 	claimIds: string[];
 	text: string;
 }
@@ -146,17 +147,25 @@ function evidenceLines(p: DraftParcel, asks: ReturnType<typeof askList>, notVisi
 		lines.push(`${n === null ? '' : `${n}) `}${label}:`, link, '');
 		given++;
 	};
-	if (notVisible && p.links.photos) {
-		lines.push('The AWB label is clearly visible in these photos of the RTO parcel (label and all sides):', p.links.photos, '');
-		given++;
+	if (notVisible) {
+		// they could not read the AWB: the full-size label photo, else (first time only, see evidenceReply) the collage
+		const l = p.links.label ?? p.links.photos;
+		if (l) {
+			lines.push(p.links.label ? 'Close-up photo of the AWB label on the RTO parcel (full size):' : 'Photos of the RTO parcel, label and all sides:', l, '');
+			given++;
+		}
+		if (!asks.length) return { lines, missing, given }; // nothing else was asked: keep it to the label
 	}
 	const list = asks.length ? asks : [{ n: 1, text: '', item: 'unboxing' as AskItem }, { n: 2, text: '', item: 'photos_label' as AskItem }];
 	for (const a of list) {
 		const n = asks.length ? a.n : null;
 		if (a.item === 'unboxing' && p.links.unboxing) {
-			item(n, 'Unboxing video of the RTO parcel, AWB label clearly visible', p.links.unboxing);
+			item(n, 'Unboxing video of the RTO parcel', p.links.unboxing);
 			usedVideo.v = true;
-		} else if (a.item === 'photos_label' && p.links.photos && !notVisible) item(n, 'Photos of the parcel with the AWB label and all sides', p.links.photos);
+		} else if (a.item === 'photos_label' && (p.links.label || p.links.photos) && !notVisible) {
+			if (p.links.photos) item(n, 'Photos of the parcel, label and all sides', p.links.photos);
+			if (p.links.label) item(p.links.photos ? null : n, p.links.photos ? 'AWB label, full size' : 'Photo of the AWB label (full size)', p.links.label);
+		}
 		else if (a.item === 'photos_contents' && p.links.unboxing) {
 			if (usedVideo.v) {
 				lines.push(`${n === null ? '' : `${n}) `}What was inside: shown in the unboxing video above.`, '');
@@ -212,6 +221,22 @@ function evidenceReply(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): Draft
 			return { need: 'pod_remarks', claimIds: open.map((p) => p.claimId), text: `${x.courier === 'velocity' ? 'Velocity' : 'Shiprocket'} asks: were negative remarks written on the POD when you accepted the RTO parcel?` };
 	}
 	const notVisible = awbNotVisible(body);
+	if (notVisible) {
+		// asked again ("still not clearly visible"): never send back what they already could not read
+		const before = (x.mail?.messages ?? []).filter((r) => r.direction === 'in' && r.gmail_id !== lastIn.gmail_id && r.received_at < lastIn.received_at && awbNotVisible(r.body ?? ''));
+		const repeat = /\bstill\b[^.]{0,40}not (clearly )?visible/i.test(body) || before.length > 0;
+		const sent = (x.mail?.messages ?? []).filter((r) => r.direction === 'out').map((r) => r.body ?? '').join('\n');
+		const fresh = (p: DraftParcel) => !!p.links.label && !sent.includes(p.links.label);
+		if (repeat && !ps.every(fresh)) {
+			const who = x.courier === 'velocity' ? 'Velocity' : 'Shiprocket';
+			const bad = ps.filter((p) => !fresh(p));
+			return {
+				need: 'label_photo',
+				claimIds: bad.map((p) => p.claimId),
+				text: `${who} still can't read the AWB on what we sent${ps.length > 1 ? ` (${bad.map((p) => p.orderName).join(', ')})` : ''}. DRC has no new full-size label photo for ${bad.length > 1 ? 'these parcels' : 'this parcel'}: reply yourself with a sharp close-up of the label attached.`
+			};
+		}
+	}
 	const out: string[] = ['Hi Team,', ''];
 	const missing: string[] = [];
 	let given = 0;
@@ -229,8 +254,7 @@ function evidenceReply(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): Draft
 	if (!given && !podAsked)
 		return { need: 'no_evidence', claimIds: ps.map((p) => p.claimId), text: 'No unboxing video or photos are saved on this claim yet: add them on the parcel page and DRC drafts the reply.' };
 	out.push(lastIn.kind === 'closed' ? 'Please reopen the ticket and take the claim forward.' : 'Please take the claim forward.', ...SIGN);
-	const parts = [podAsked ? `POD: ${ps[0].podRemarks === 'written' ? 'remarks written' : 'no remarks'}` : '', ps.some((p) => p.links.unboxing) ? 'unboxing video' : '', ps.some((p) => p.links.photos) ? 'label photos' : '', ps.some((p) => p.links.packing) ? 'packing video' : '']
-		.filter(Boolean);
+	const parts = [podAsked ? `POD: ${ps[0].podRemarks === 'written' ? 'remarks written' : 'no remarks'}` : '', ...contents(out)].filter(Boolean);
 	return {
 		key: `${podAsked ? 'pod_answer' : 'evidence'}:${lastIn.gmail_id}`,
 		purpose: podAsked ? 'pod_answer' : 'evidence',
@@ -243,6 +267,17 @@ function evidenceReply(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): Draft
 		missing,
 		claimIds: ps.map((p) => p.claimId)
 	};
+}
+
+/** What a draft carries, for the one-line summary on the ticket card. */
+function contents(lines: string[]): string[] {
+	const t = lines.join('\n');
+	return [
+		/^\d?\)? ?Unboxing video|shown in the unboxing video/m.test(t) ? 'unboxing video' : '',
+		/AWB label.*full size/.test(t) ? 'label photo (full size)' : '',
+		/^\d?\)? ?Photos of the (RTO )?parcel/m.test(t) ? 'collage' : '',
+		/Packing video before dispatch/.test(t) ? 'packing video' : ''
+	].filter(Boolean);
 }
 
 /** Shiprocket closed the ticket (no reply in time) or says "create a new ticket": a fresh email with everything. */
@@ -263,7 +298,7 @@ function newTicket(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): DraftPlan
 		to: SHIPROCKET_SUPPORT_EMAIL,
 		subject: `${what} - AWB ${p.awb} (${p.orderName}) - earlier ticket ${x.ticketNo}`,
 		body: tidy(out),
-		summary: 'New email to Shiprocket · unboxing video · label photos' + (p.links.packing ? ' · packing video' : ''),
+		summary: ['New email to Shiprocket', ...contents(ev.lines)].join(' · '),
 		missing: [],
 		claimIds: [p.claimId]
 	};

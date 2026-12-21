@@ -206,14 +206,14 @@
 						<span class="small muted">Shiprocket scores the proofs (more points, faster result):</span>
 						<ul class="srp">
 							<li><b>Unboxing video</b> +50 · MP4/MOV, max 25 MB</li>
-							<li><b>Package image with readable AWB</b> +15 · the label photo or collage</li>
+							<li><b>Package image with readable AWB</b> +15 · the full-size label photo{photos.some(([k]) => k === 'label') ? '' : ' (this claim has only the collage)'}</li>
 							<li><b>Negative remarks on POD</b> +25 · only if the delivery slip was signed with a remark</li>
 							<li><b>Additional proofs</b> +10 · a pre-ship packing photo</li>
 						</ul>
 					{/if}
 					<div class="files">
 						{#if folderId}<div><span>Claim folder in Drive<small class="muted">anyone with the link can view</small></span><a href={driveFolderUrl(folderId)} target="_blank" rel="noopener noreferrer">Open folder</a></div>{/if}
-						{#if photos.length}<div><span>{photos.some(([k]) => k === 'collage') ? 'Photo collage' : 'Front, back, label photos'}<small class="muted">download to attach</small></span><span class="links">{#each photos as [k, m] (k)}<a href={driveFileUrl(m!.drive_file_id)} target="_blank" rel="noopener noreferrer">{k}</a>{/each}</span></div>{/if}
+						{#if photos.length}<div><span>{photos.some(([k]) => k === 'collage') ? (photos.some(([k]) => k === 'label') ? 'Photo collage + label (full size)' : 'Photo collage') : 'Front, back, label photos'}<small class="muted">download to attach</small></span><span class="links">{#each photos as [k, m] (k)}<a href={driveFileUrl(m!.drive_file_id)} target="_blank" rel="noopener noreferrer">{k}</a>{/each}</span></div>{/if}
 						{#if byKind('unboxing_video')}<div><span>Unboxing video<small class="muted">link is in the remarks</small></span><a href={driveFileUrl(byKind('unboxing_video')!.drive_file_id)} target="_blank" rel="noopener noreferrer">Open</a></div>{/if}
 						{#if packingUrl}<div><span>Packing video<small class="muted">from DROPPY-Log{byKind('packing_shortcut') ? ', shortcut in the folder' : ''}</small></span><a href={packingUrl} target="_blank" rel="noopener noreferrer">Open</a></div>{/if}
 						{#if !folderId && !media.length}<span class="small muted">No media recorded in DRC for this claim.</span>{/if}

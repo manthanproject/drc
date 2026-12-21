@@ -271,7 +271,7 @@
 										<button class="b2" disabled={busy} onclick={() => podAnswer(dc.need!.claimIds, 'written')}>Yes – remarks written</button>
 									</div>
 								</div>
-							{:else if dc?.need?.need === 'no_evidence' && !dc.draft}
+							{:else if dc?.need && !dc.draft}
 								<p class="small dqm">{dc.need.text}</p>
 							{/if}
 							{#if dc?.draft}

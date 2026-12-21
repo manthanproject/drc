@@ -56,15 +56,21 @@ test('"share any two": evidence reply in their numbering, POD copy left to them,
 	assert.equal(p.to, 'support@shiprocket.com');
 	assert.match(p.subject, /^Re: Wrong product received in RTO/);
 	assert.match(p.body, /Ticket 10908471 · AWB 153508464556057 · Order #Dropy-3286L/);
-	assert.match(p.body, /1\) Unboxing video of the RTO parcel, AWB label clearly visible:\nhttps:\/\/drive.google.com\/file\/d\/UNBOX\/view/);
-	assert.match(p.body, /3\) Photos of the parcel with the AWB label and all sides:\nhttps:\/\/drive.google.com\/file\/d\/COLLAGE\/view/);
+	assert.match(p.body, /1\) Unboxing video of the RTO parcel:\nhttps:\/\/drive.google.com\/file\/d\/UNBOX\/view/);
+	assert.match(p.body, /3\) Photos of the parcel, label and all sides:\nhttps:\/\/drive.google.com\/file\/d\/COLLAGE\/view/);
+	assert.doesNotMatch(p.body, /clearly visible/, 'DRC never claims the label is readable');
 	assert.match(p.body, /4\) What was inside: shown in the unboxing video above\./);
 	assert.doesNotMatch(p.body, /2\)/, 'no POD copy claimed');
 	assert.match(p.body, /Packing video before dispatch, showing the correct item \(Stila Heaven's Hue highlighter\):\nhttps:\/\/drive.google.com\/file\/d\/PACK\/view/);
 	assert.match(p.body, /Please take the claim forward\.\n\nTeam Dropy \| Dropy\.in \| support@dropy\.in$/);
 	assert.deepEqual(p.missing, []);
 	assert.equal(p.key, 'evidence:m1');
-	assert.equal(p.summary, 'unboxing video · label photos · packing video');
+	assert.equal(p.summary, 'unboxing video · collage · packing video');
+	// with the full-size label photo too: it follows the collage under the same number
+	const l = planReply(input([mail({ gmail_id: 'm1', direction: 'in', kind: 'needs_reply', body: ANY_TWO })], { parcels: [parcel({ links: { ...parcel().links, label: 'https://drive.google.com/file/d/LABEL/view' } })] }));
+	assert.ok(isPlan(l));
+	assert.match(l.body, /3\) Photos of the parcel, label and all sides:\n\S+COLLAGE\S+\n\nAWB label, full size:\n\S+LABEL\S+/);
+	assert.equal(l.summary, 'unboxing video · label photo (full size) · collage · packing video');
 });
 
 test('POD remarks question: asks JD once, then answers with what he said', () => {
@@ -90,10 +96,39 @@ test('POD remarks question: asks JD once, then answers with what he said', () =>
 	assert.doesNotMatch(w.body, /came back sealed/);
 });
 
-test('"AWB not clearly visible": leads with the label photos', () => {
-	const p = planReply(input([mail({ gmail_id: 'm3', direction: 'in', kind: 'needs_reply', body: 'We have reviewed the unboxing video; however, the AWB number is not clearly visible in the video. Kindly share a clear image of the AWB.' })]));
+test('"AWB not clearly visible": the full-size label photo only; a second complaint never gets the same photos back', () => {
+	const first = mail({ gmail_id: 'm3', direction: 'in', kind: 'needs_reply', received_at: iso(NOW - 50 * H), body: 'We have reviewed the unboxing video; however, the AWB number is not clearly visible in the video. Kindly share a clear image of the AWB.' });
+	const LABEL = 'https://drive.google.com/file/d/LABEL/view';
+	// first time, no label photo on the claim (claims before this update): the collage, worded plainly
+	const p = planReply(input([first]));
 	assert.ok(isPlan(p));
-	assert.match(p.body, /The AWB label is clearly visible in these photos of the RTO parcel \(label and all sides\):\nhttps:\/\/drive.google.com\/file\/d\/COLLAGE\/view/);
+	assert.match(p.body, /Photos of the RTO parcel, label and all sides:\nhttps:\/\/drive.google.com\/file\/d\/COLLAGE\/view/);
+	assert.doesNotMatch(p.body, /clearly visible|Unboxing video|Packing video/, 'no claim it is readable; not the video they could not read');
+	assert.equal(p.summary, 'collage');
+	// first time, with the full-size label photo: that, not the collage
+	const withLabel = { parcels: [parcel({ links: { ...parcel().links, label: LABEL } })] };
+	const q = planReply(input([first], withLabel));
+	assert.ok(isPlan(q));
+	assert.match(q.body, /Close-up photo of the AWB label on the RTO parcel \(full size\):\nhttps:\/\/drive.google.com\/file\/d\/LABEL\/view/);
+	assert.doesNotMatch(q.body, /COLLAGE/);
+	assert.equal(q.summary, 'label photo (full size)');
+
+	// we answered with the collage, they say it again (real #0729G / #7759J wording): JD replies himself with a new close-up
+	const ours = mail({ gmail_id: 'o3', direction: 'out', kind: 'ours', received_at: iso(NOW - 40 * H), body: 'Hi Team, photos: https://drive.google.com/file/d/COLLAGE/view' });
+	const again = mail({ gmail_id: 'm5', direction: 'in', kind: 'update', received_at: iso(NOW - 2 * H), body: 'Dear Seller, Upon reviewing the shared image, we noticed that the AWB number of the RTO shipment is still not clearly visible. We request you to kindly reshare a clear image of the RTO shipment with the AWB number clearly visible.' });
+	const n = planReply(input([first, ours, again]));
+	assert.ok(isNeed(n));
+	assert.equal(n.need, 'label_photo');
+	assert.match(n.text, /Shiprocket still can't read the AWB/);
+	// "still not visible" alone (first mail elsewhere) counts as a repeat too
+	assert.ok(isNeed(planReply(input([again]))));
+	// a full-size label photo they have not had yet: drafted
+	const r = planReply(input([first, ours, again], withLabel));
+	assert.ok(isPlan(r));
+	assert.match(r.body, /LABEL/);
+	// …but once sent, not again
+	const ours2 = mail({ gmail_id: 'o4', direction: 'out', kind: 'ours', received_at: iso(NOW - 3 * H), body: `Close-up: ${LABEL}` });
+	assert.ok(isNeed(planReply(input([first, ours, ours2, again], withLabel))));
 });
 
 test('Shiprocket closed the ticket: a new email with everything and the old ticket no.', () => {

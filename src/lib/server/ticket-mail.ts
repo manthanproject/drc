@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import { DRC_MAIL_TOKEN } from '$app/env/private';
 import { db } from './supabase.ts';
 import { same } from './auth.ts';
-import { parseMail, mailState, ticketNoOfRef, type MailRow, type RawMail } from '#lib/ticket-mail.ts';
+import { parseMail, mailState, adoptThreadMail, ticketNoOfRef, type MailRow, type RawMail } from '#lib/ticket-mail.ts';
 
 /** The Apps Script relay sends x-drc-mail-token. */
 export function requireMailToken(request: Request): void {
@@ -48,10 +48,14 @@ export async function ingestMail(raw: unknown) {
 	return { received: list.length, saved: data?.length ?? 0, skipped, follow };
 }
 
-/** Mark a ticket's courier emails read. */
+/** Mark a ticket's courier emails read, with the replies Velocity filed under a new ticket no. in the same threads. */
 export async function markSeen(courier: string, ticketNo: string) {
+	const { data: t, error: e1 } = await db().from('ticket_mail').select('thread_id').eq('courier', courier).eq('ticket_no', ticketNo).limit(200);
+	if (e1) throw new Error(`ticket_mail: ${e1.message}`);
+	const threads = [...new Set((t ?? []).map((x) => x.thread_id as string))];
+	if (!threads.length) return;
 	const { error: e } = await db().from('ticket_mail').update({ seen_at: new Date().toISOString() })
-		.eq('courier', courier).eq('ticket_no', ticketNo).eq('direction', 'in').is('seen_at', null);
+		.eq('courier', courier).in('thread_id', threads).eq('direction', 'in').is('seen_at', null);
 	if (e) throw new Error(`ticket_mail: ${e.message}`);
 }
 
@@ -59,12 +63,17 @@ export async function markSeen(courier: string, ticketNo: string) {
 export async function ticketsNeedingReply(claims: { status: string; ticket_ref?: string | null }[]): Promise<number> {
 	const nos = [...new Set(claims.filter((c) => ['raised', 'waiting', 'escalated', 'approved'].includes(c.status)).map((c) => ticketNoOfRef(c.ticket_ref)).filter(Boolean))];
 	if (!nos.length) return 0;
-	const { data, error: e } = await db().from('ticket_mail')
-		.select('gmail_id, thread_id, courier, ticket_no, direction, received_at, kind, reply_by, seen_at, awb_rows')
-		.in('ticket_no', nos.slice(0, 500)).gte('received_at', new Date(Date.now() - 30 * 86_400_000).toISOString()).limit(3000);
+	const COLS = 'gmail_id, thread_id, courier, ticket_no, direction, received_at, kind, reply_by, seen_at, awb_rows';
+	const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+	const { data, error: e } = await db().from('ticket_mail').select(COLS).in('ticket_no', nos.slice(0, 500)).gte('received_at', since).limit(3000);
 	if (e) return 0; // never break Home over this
+	const rows = (data ?? []) as unknown as MailRow[];
+	// replies Velocity filed under a new ticket no. in the same thread count for the DRC ticket
+	const threads = [...new Set(rows.map((r) => r.thread_id))].slice(0, 300);
+	const t = threads.length ? await db().from('ticket_mail').select(COLS).in('thread_id', threads).gte('received_at', since).limit(3000) : { data: [], error: null };
+	const all = t.error ? rows : [...rows, ...adoptThreadMail(rows, (t.data ?? []) as unknown as MailRow[], new Set(nos))];
 	const by = new Map<string, MailRow[]>();
-	for (const m of (data ?? []) as unknown as MailRow[]) by.set(`${m.courier}|${m.ticket_no}`, [...(by.get(`${m.courier}|${m.ticket_no}`) ?? []), m]);
+	for (const m of all) by.set(`${m.courier}|${m.ticket_no}`, [...(by.get(`${m.courier}|${m.ticket_no}`) ?? []), m]);
 	const now = Date.now();
 	return [...by.values()].filter((rows) => mailState(rows, now).needsReply).length;
 }

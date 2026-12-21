@@ -132,3 +132,9 @@ test('Shiprocket remarks fit the 255-character box', () => {
 	const short = shiprocketRemarks({ ...base, items: [{ title: 'Serum', qty: 1 }], links: {} });
 	assert.equal(short, 'RTO #Dropy-8247623497 (AWB 153508463592228) delivered back 20 Oct 2026. On opening: a different product inside, not what we shipped. Item: Serum. Unboxing video and AWB photo attached.');
 });
+
+test('a full-size label photo next to the collage keeps the new evidence count (0033)', async () => {
+	const { evidenceProgress } = await import('../src/lib/claims.ts');
+	assert.deepEqual(evidenceProgress(['unboxing_video', 'collage', 'label']), { have: 2, need: 2 });
+	assert.deepEqual(evidenceProgress(['collage', 'label']), { have: 1, need: 2 });
+});

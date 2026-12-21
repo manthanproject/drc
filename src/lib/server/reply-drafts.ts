@@ -51,19 +51,21 @@ export interface DraftCard {
 
 const tkey = (courier: string, ref: string) => `${courier}|${ref}`;
 
-/** Unboxing video and photo collage per parcel, from DRC's own Drive uploads (already "anyone with the link"). */
-async function mediaLinks(rtoIds: string[]): Promise<Map<string, { unboxing?: string; photos?: string }>> {
-	const out = new Map<string, { unboxing?: string; photos?: string }>();
+/** Unboxing video, photo collage and full-size label photo per parcel, from DRC's own Drive uploads
+ *  (already "anyone with the link"). Claims before 15 Oct: separate front / label photos stand in for the collage. */
+async function mediaLinks(rtoIds: string[]): Promise<Map<string, { unboxing?: string; photos?: string; label?: string }>> {
+	const out = new Map<string, { unboxing?: string; photos?: string; label?: string }>();
 	for (let i = 0; i < rtoIds.length; i += 200) {
 		const { data, error: e } = await db().from('rto_media').select('rto_id, kind, drive_file_id, uploaded_at')
-			.in('rto_id', rtoIds.slice(i, i + 200)).in('kind', ['unboxing_video', 'collage', 'label']).is('trashed_at', null).order('uploaded_at', { ascending: true });
+			.in('rto_id', rtoIds.slice(i, i + 200)).in('kind', ['unboxing_video', 'collage', 'label', 'front']).is('trashed_at', null).order('uploaded_at', { ascending: true });
 		if (e) throw new Error(`rto_media: ${e.message}`);
 		for (const m of data ?? []) {
 			const o = out.get(m.rto_id as string) ?? {};
 			const url = driveFileUrl(m.drive_file_id as string);
 			if (m.kind === 'unboxing_video') o.unboxing = url; // newest wins
 			else if (m.kind === 'collage') o.photos = url;
-			else if (m.kind === 'label' && !o.photos) o.photos = url;
+			else if (m.kind === 'label') o.label = url;
+			else if (m.kind === 'front' && !o.photos) o.photos = url;
 			out.set(m.rto_id as string, o);
 		}
 	}
@@ -95,7 +97,7 @@ async function inputs(now: number): Promise<{ list: { t: TicketSummary; x: Draft
 					return {
 						claimId: p.claimId, orderName: p.orderName || p.label, awb: p.awb, carrier: p.carrier, reason: p.reason, status: p.status,
 						raisedAt: p.raisedAt, rtoDeliveredAt: r?.rto_delivered_at ?? null, lastMoveAt: r?.last_movement_at ?? r?.last_event_at ?? null,
-						podRemarks: cx?.pod_remarks ?? null, product: rem.product, links: { unboxing: m.unboxing ?? null, photos: m.photos ?? null, packing: rem.packing }
+						podRemarks: cx?.pod_remarks ?? null, product: rem.product, links: { unboxing: m.unboxing ?? null, photos: m.photos ?? null, label: m.label ?? null, packing: rem.packing }
 					};
 				});
 			const x: DraftInput = { courier: t.courier, ref: t.ref, ticketNo: ticketNoOfRef(t.ref), state: t.state, parcels, mail: t.mail, lastFollowAt: t.lastFollowAt, now };
@@ -255,10 +257,10 @@ export async function draftView(now = Date.now()): Promise<Record<string, DraftC
 			}
 		};
 	}
-	// questions DRC needs answered (POD remarks, missing evidence) for tickets waiting on us
+	// what DRC needs from JD (POD remarks, missing evidence, a new label photo) where the courier wrote last
 	const { list } = await inputs(now);
 	for (const { t, x } of list) {
-		if (t.state !== 'reply_now') continue;
+		if (!t.mail?.lastIn || t.mail.answered) continue;
 		const p = planReply(x);
 		if (!isNeed(p)) continue;
 		const k = tkey(t.courier, t.ref);

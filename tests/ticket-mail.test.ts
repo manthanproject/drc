@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMail, mailState, ticketNoOf, replyText, awbRows, awbTextRows, kindOf, rowTone, type MailRow } from '../src/lib/ticket-mail.ts';
+import { parseMail, mailState, ticketNoOf, replyText, awbRows, awbTextRows, kindOf, rowTone, adoptThreadMail, type MailRow } from '../src/lib/ticket-mail.ts';
 
 // shapes copied from real admin@dropy.in mails (9 Dec 2026), trimmed
 const VEL_TAG = (n: string) => `<span title="fd_tkt_identifier" style='font-size:0px'>${n}:3889684</span>`;
@@ -171,4 +171,30 @@ test('"not approved", late-window and "RTO Approved" scans are not approvals', (
 	assert.equal(kindOf('the case is being processed for closure in your favor, and the same is expected to be completed within the next 48–72 working hours.', []), 'approved');
 	assert.equal(kindOf('The shipment will be closed in your favour within the next 48–72 working hours.', []), 'approved');
 	assert.equal(kindOf('Your claims have been approved.', []), 'approved', 'a real approval still counts');
+});
+
+test('Velocity reply under a new ticket no. in the same thread counts for the DRC ticket (121174 ← [#133343])', () => {
+	const row = (gmail_id: string, thread_id: string, ticket_no: string | null, direction: 'in' | 'out', received_at: string, kind: MailRow['kind'] = 'update', courier: MailRow['courier'] = 'velocity'): MailRow => ({
+		gmail_id, thread_id, courier, ticket_no, direction, sender: null, subject: null, received_at, body: '', kind, awb_rows: [], awbs: [], reply_by: null
+	});
+	const ours = row('o1', 'T1', '121174', 'out', '2026-12-19T06:43:25Z', 'ours');
+	const child = row('c1', 'T1', '133343', 'in', '2026-12-19T13:10:00Z', 'update');
+	const otherDrc = row('d1', 'T1', '129615', 'in', '2026-12-19T14:00:00Z'); // a DRC ticket of its own: stays put
+	const shiprocket = row('s1', 'T1', '999', 'in', '2026-12-19T15:00:00Z', 'update', 'shiprocket'); // other courier: never
+	const known = new Set(['121174', '129615']);
+	// thread T1 holds one DRC ticket (121174): Velocity's [#133343] reply joins it; the Shiprocket row never does
+	const got = adoptThreadMail([ours], [ours, child, shiprocket], known);
+	assert.deepEqual(got.map((r) => [r.gmail_id, r.ticket_no]), [['c1', '121174']]);
+	// two DRC tickets in one thread: nothing is guessed
+	assert.deepEqual(adoptThreadMail([ours, otherDrc], [ours, child, otherDrc], known), []);
+	// after adoption, the ticket reads as answered by Velocity, not waiting on them
+	const st = mailState([ours, ...got], Date.parse('2026-12-21T16:00:00Z'));
+	assert.equal(st.lastIn?.gmail_id, 'c1');
+	assert.equal(st.answered, false);
+	assert.equal(adoptThreadMail([ours], [], new Set(['121174'])).length, 0);
+});
+
+test('Velocity 60-day lifecycle closure reads as in our favour', () => {
+	const rows = awbTextRows('AWB: 253897460004034 – The return shipment has been successfully delivered to the origin. AWB: 253897460004038 – As per your concern, please note that the shipment has completed its 60-day lifecycle, calculated from the pickup date of 22nd October. Hence, the case has been closed as per the shipment lifecycle policy.');
+	assert.deepEqual(rows.map((r) => [r.awb, r.tone]), [['253897460004034', 'mute'], ['253897460004038', 'ok']]);
 });

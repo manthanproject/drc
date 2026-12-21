@@ -98,7 +98,7 @@ const scanNames = (t: string) => t.replace(/[“"']?\brto approved\b[”"']?/gi,
 export function rowTone(status: string): RowTone {
 	const s = scanNames(status);
 	if (NO.test(s) || /reject|beyond tat|declined|not possible|raised after 48|unable/i.test(s)) return 'bad';
-	if (/approv|credit|settle|refund|accepted|paid|in your favou?r/i.test(s)) return 'ok';
+	if (/approv|credit|settle|refund|accepted|paid|in your favou?r|completed its \d+-day lifecycle|closed as per the (?:shipment )?lifecycle/i.test(s)) return 'ok';
 	if (/progress|raised with|investigat|pending|review|escalat|exception/i.test(status)) return 'warn';
 	return 'mute';
 }
@@ -245,6 +245,31 @@ export const KIND_LABEL: Record<MailKind, { label: string; tone: 'ok' | 'warn' |
 	update: { label: 'Update', tone: 'acc' },
 	ours: { label: 'Our reply', tone: 'mute' }
 };
+
+/**
+ * Velocity answers a mail sent to support@dropy.in under a NEW ticket no. in the same Gmail thread
+ * ("Re: [#133343] Re: Return not delivered …" on ticket 121174). Those replies belong to the DRC ticket the thread is
+ * about: each row of `threadRows` that is not on a DRC ticket itself, in a thread that holds exactly one DRC ticket
+ * (same courier), comes back with that ticket's no. `rows` = the mail already found by ticket no.
+ */
+export function adoptThreadMail(rows: MailRow[], threadRows: MailRow[], known: Set<string>): MailRow[] {
+	const have = new Set(rows.map((r) => r.gmail_id));
+	const tickets = new Map<string, Set<string>>(); // courier|thread → DRC ticket nos in it
+	for (const r of [...rows, ...threadRows])
+		if (r.ticket_no && known.has(r.ticket_no)) {
+			const k = `${r.courier}|${r.thread_id}`;
+			tickets.set(k, (tickets.get(k) ?? new Set()).add(r.ticket_no));
+		}
+	const out: MailRow[] = [];
+	for (const r of threadRows) {
+		if (have.has(r.gmail_id) || (r.ticket_no && known.has(r.ticket_no))) continue;
+		const nos = tickets.get(`${r.courier}|${r.thread_id}`);
+		if (nos?.size !== 1) continue;
+		have.add(r.gmail_id);
+		out.push({ ...r, ticket_no: [...nos][0] });
+	}
+	return out;
+}
 
 /** digits of a ticket ref: '#128281' → '128281'. */
 export const ticketNoOfRef = (ref: string | null | undefined) => String(ref ?? '').replace(/^#\s*/, '').trim();

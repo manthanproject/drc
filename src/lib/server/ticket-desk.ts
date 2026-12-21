@@ -8,7 +8,7 @@ import {
 	type DeskClaim, type DeskCourier, type PlanRow
 } from '#lib/ticket-desk.ts';
 import type { Rto } from '#lib/dashboard.ts';
-import { ticketNoOfRef, type MailKind, type MailRow } from '#lib/ticket-mail.ts';
+import { adoptThreadMail, ticketNoOfRef, type MailKind, type MailRow } from '#lib/ticket-mail.ts';
 import { markSeen } from './ticket-mail.ts';
 
 const MAIL_COLS = 'gmail_id, thread_id, courier, ticket_no, direction, sender, subject, received_at, body, kind, awb_rows, awbs, reply_by, seen_at';
@@ -35,11 +35,19 @@ export async function mailFor(nos: string[]): Promise<MailRow[]> {
 		if (e) throw new Error(`ticket_mail: ${e.message}`);
 		out.push(...((data ?? []) as unknown as MailRow[]));
 	}
-	return out;
+	// replies Velocity filed under a new ticket no. in the same thread count for the DRC ticket
+	const threads = [...new Set(out.map((r) => r.thread_id))];
+	const more: MailRow[] = [];
+	for (let i = 0; i < threads.length; i += 150) {
+		const { data, error: e } = await db().from('ticket_mail').select(MAIL_COLS).in('thread_id', threads.slice(i, i + 150)).order('received_at', { ascending: false }).limit(4000);
+		if (e) throw new Error(`ticket_mail: ${e.message}`);
+		more.push(...((data ?? []) as unknown as MailRow[]));
+	}
+	return [...out, ...adoptThreadMail(out, more, new Set(nos))];
 }
 
 /** Courier tickets in email (last 21 days) that DRC does not know, when they name a DRC parcel. */
-async function otherTickets(known: Set<string>, now: number): Promise<OtherTicket[]> {
+async function otherTickets(known: Set<string>, knownThreads: Set<string>, now: number): Promise<OtherTicket[]> {
 	const { data, error: e } = await db().from('ticket_mail').select('gmail_id, thread_id, courier, ticket_no, subject, received_at, awbs, kind')
 		.eq('direction', 'in').not('ticket_no', 'is', null).gte('received_at', new Date(now - 21 * DAY).toISOString()).order('received_at', { ascending: false }).limit(2000);
 	if (e) throw new Error(`ticket_mail: ${e.message}`);
@@ -47,7 +55,7 @@ async function otherTickets(known: Set<string>, now: number): Promise<OtherTicke
 	const lastId = new Map<string, string>(); // group → gmail_id of its newest email
 	for (const m of (data ?? []) as { gmail_id: string; thread_id: string; courier: 'velocity' | 'shiprocket'; ticket_no: string; subject: string | null; received_at: string; awbs: string[] | null; kind: MailKind }[]) {
 		const key = `${m.courier}|${m.ticket_no}`;
-		if (known.has(key)) continue;
+		if (known.has(key) || knownThreads.has(`${m.courier}|${m.thread_id}`)) continue; // a reply on a DRC ticket's thread
 		let g = groups.get(key);
 		if (!g) {
 			groups.set(key, (g = { key, courier: m.courier, ticketNo: m.ticket_no, threadId: m.thread_id, subject: m.subject, lastAt: m.received_at, awbs: [], labels: [], kind: m.kind, gist: '', all: new Set() }));
@@ -95,7 +103,7 @@ export async function loadDesk() {
 	const [rtos, mail] = await Promise.all([rtosByIds([...new Set(claims.map((x) => x.rto_id))]), mailFor(nos)]);
 	const tickets = buildTicketDesk(claims, rtos, s.rules, now, mail);
 	for (const t of tickets) if (t.mail) t.mail.messages = t.mail.messages.slice(0, 12); // page weight
-	const others = await otherTickets(new Set(tickets.map((t) => `${t.courier}|${ticketNoOfRef(t.ref)}`)), now);
+	const others = await otherTickets(new Set(tickets.map((t) => `${t.courier}|${ticketNoOfRef(t.ref)}`)), new Set(mail.map((m) => `${m.courier}|${m.thread_id}`)), now);
 	return { tickets, others, followHours: s.rules.followHours, now };
 }
 

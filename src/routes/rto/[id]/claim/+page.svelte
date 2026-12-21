@@ -42,8 +42,9 @@
 	let ticked = $state<string[]>([]);
 	let restockOthers = $state(true);
 	let note = $state('');
-	type Kind = (typeof EVIDENCE)[number]['kind'];
-	let media = $state<Record<Kind, Up>>({ unboxing_video: idle(), collage: idle() });
+	// label: the collage's label shot, also saved on its own at full size (the collage shrinks it; couriers need to read the AWB)
+	type Kind = (typeof EVIDENCE)[number]['kind'] | 'label';
+	let media = $state<Record<Kind, Up>>({ unboxing_video: idle(), collage: idle(), label: idle() });
 	let recorder = $state(false);
 	const sr = $derived(r.courier === 'shiprocket'); // Shiprocket's form takes videos up to about 10 MB
 	let lastVideo = $state<File | null>(null); // the video just uploaded, for "Make Shiprocket copy"
@@ -58,7 +59,7 @@
 
 	const untouched = $derived(items.filter((i) => !ticked.includes(i.id) && i.ready_stock_state === 'na'));
 	const doneCount = $derived(EVIDENCE.filter((e) => media[e.kind].state === 'done').length);
-	const uploading = $derived(EVIDENCE.some((e) => media[e.kind].state === 'uploading'));
+	const uploading = $derived(EVIDENCE.some((e) => media[e.kind].state === 'uploading') || media.label.state === 'uploading');
 	const blocker = $derived(
 		!reason ? 'Pick a reason' : items.length && !ticked.length ? 'Tick the item(s) with the problem' : uploading ? 'Uploading…' : doneCount < EVIDENCE.length ? (media.unboxing_video.state !== 'done' ? 'Record the unboxing video' : 'Make the photo collage') : null
 	);
@@ -76,7 +77,7 @@
 				if (Array.isArray(s.ticked)) ticked = s.ticked.filter((id: string) => items.some((i) => i.id === id));
 				if (typeof s.restockOthers === 'boolean') restockOthers = s.restockOthers;
 				if (typeof s.note === 'string') note = s.note;
-				for (const e of EVIDENCE) if (s.media?.[e.kind]?.id) media[e.kind] = { state: 'done', pct: 100, id: s.media[e.kind].id, mime: s.media[e.kind].mime, size: s.media[e.kind].size };
+				for (const k of [...EVIDENCE.map((e) => e.kind), 'label'] as Kind[]) if (s.media?.[k]?.id) media[k] = { state: 'done', pct: 100, id: s.media[k].id, mime: s.media[k].mime, size: s.media[k].size };
 			}
 		} catch {
 			/* storage blocked: start fresh */
@@ -89,7 +90,7 @@
 	$effect(() => {
 		if (!restored) return;
 		const keep: Record<string, unknown> = {};
-		for (const e of EVIDENCE) if (media[e.kind].state === 'done') keep[e.kind] = { id: media[e.kind].id, mime: media[e.kind].mime, size: media[e.kind].size };
+		for (const k of [...EVIDENCE.map((e) => e.kind), 'label'] as Kind[]) if (media[k].state === 'done') keep[k] = { id: media[k].id, mime: media[k].mime, size: media[k].size };
 		const snap = JSON.stringify({ at: Date.now(), reason, ticked, restockOthers, note, media: keep });
 		try {
 			localStorage.setItem(KEY, snap);
@@ -174,7 +175,7 @@
 					reason,
 					items: ticked,
 					restock: restockOthers ? untouched.map((i) => i.id) : [],
-					media: EVIDENCE.map((e) => ({ kind: e.kind, id: media[e.kind].id, mime: media[e.kind].mime, size: media[e.kind].size })),
+					media: [...EVIDENCE.map((e) => e.kind), ...(media.label.state === 'done' ? ['label' as const] : [])].map((k) => ({ kind: k, id: media[k].id, mime: media[k].mime, size: media[k].size })),
 					note: note.trim(),
 					scanned
 				})
@@ -282,7 +283,9 @@
 								<span class="evtxt">
 									<b>{e.label}</b>
 									{#if m.state === 'uploading'}<span class="bar"><span style="transform: scaleX({m.pct / 100})"></span></span><small class="muted">Uploading {m.pct}%</small>
-									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}{e.video && sr && shiprocketVideoOk(m.mime, m.size) ? ' · Ready for Shiprocket ✓' : ''}</small>
+									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}{e.video && sr && shiprocketVideoOk(m.mime, m.size) ? ' · Ready for Shiprocket ✓' : ''}{!e.video && media.label.state === 'done' ? ' · label photo full size ✓' : ''}</small>
+										{#if !e.video && media.label.state === 'uploading'}<small class="muted">Label photo (full size) uploading {media.label.pct}%</small>{/if}
+										{#if !e.video && media.label.state === 'error'}<small class="bad">Label photo (full size) did not upload. The claim still saves without it.</small>{/if}
 										{#if e.video && sr && !shiprocketVideoOk(m.mime, m.size)}<small class="bad">Too big for Shiprocket (takes up to about 10 MB)</small>{/if}
 									{:else if m.state === 'error'}<small class="bad">{m.err}</small>{/if}
 								</span>
@@ -307,7 +310,8 @@
 										<button type="button" class="link" onclick={() => inputs.video?.click()}>Camera app</button>
 										<button type="button" class="link" onclick={() => inputs.videoFile?.click()}>Choose file</button>
 									{:else}
-										<span class="small muted">Label · front · back · 4 sides → 1 image</span>
+										{#if media.label.state === 'error' && shots[0]}<button type="button" class="fixb" onclick={() => shots[0] && upload('label', new File([shots[0]], 'label.jpg', { type: shots[0].type || 'image/jpeg' }))}>Retry label photo</button>{/if}
+										<span class="small muted">Label · front · back · 4 sides → 1 image, plus the label at full size</span>
 									{/if}
 								</div>
 							{/if}
@@ -342,6 +346,7 @@
 		onfile={(f) => {
 			collageOpen = false;
 			upload('collage', f);
+			if (shots[0]) upload('label', new File([shots[0]], 'label.jpg', { type: shots[0].type || 'image/jpeg' }));
 		}}
 	/>
 {/if}
