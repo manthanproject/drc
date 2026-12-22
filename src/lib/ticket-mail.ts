@@ -141,7 +141,7 @@ export function kindOf(body: string, rows: AwbRow[]): MailKind {
 	if (/non-working hours|we have received your (email|request)|ticket with id \d+ has been created/.test(t)) return 'ack';
 	if (/not received a response|proceeding to close|closed due to no response|close this ticket as we/.test(t)) return 'closed';
 	// a request for proof beats any table: the ticket closes if nobody answers
-	if (/awaiting your response|request you to (kindly )?share|kindly share|share the (below|required|requested) details|provide the necessary information/.test(t)) return 'needs_reply';
+	if (/awaiting your response|request you to (kindly )?(re-?)?share|kindly (re-?)?share|share the (below|required|requested) details|provide the necessary information/.test(t)) return 'needs_reply';
 	if (rows.length) {
 		const tones = new Set(rows.map((r) => r.tone));
 		if (tones.size === 1 && tones.has('bad')) return 'rejected';

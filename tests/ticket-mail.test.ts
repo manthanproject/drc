@@ -198,3 +198,10 @@ test('Velocity 60-day lifecycle closure reads as in our favour', () => {
 	const rows = awbTextRows('AWB: 253897460004034 – The return shipment has been successfully delivered to the origin. AWB: 253897460004038 – As per your concern, please note that the shipment has completed its 60-day lifecycle, calculated from the pickup date of 22nd October. Hence, the case has been closed as per the shipment lifecycle policy.');
 	assert.deepEqual(rows.map((r) => [r.awb, r.tone]), [['253897460004034', 'mute'], ['253897460004038', 'ok']]);
 });
+
+test('"kindly reshare a clear image" is a request for proof, not an update (#0729G, #7759J 21 Dec)', () => {
+	const body = 'Dear Seller, Upon reviewing the shared image, we noticed that the AWB number of the RTO shipment is still not clearly visible. We request you to kindly reshare a clear image of the RTO shipment with the AWB number clearly visible.';
+	assert.equal(kindOf(body, []), 'needs_reply');
+	assert.equal(kindOf('Kindly re-share the unboxing video.', []), 'needs_reply');
+	assert.equal(kindOf('Please find the latest updates regarding your shipments.', []), 'update');
+});
