@@ -3,7 +3,7 @@
 // JD opens it, reads it and presses Send. DRC never sends anything.
 import { dateLong, claimReasonLabel } from './claims.ts';
 import { SHIPROCKET_SUPPORT_EMAIL, VELOCITY_SUPPORT_EMAIL } from './followups.ts';
-import type { TicketMailState, MailRow } from './ticket-mail.ts';
+import { flat, unwrap, type TicketMailState, type MailRow } from './ticket-mail.ts';
 
 export type DraftPurpose = 'evidence' | 'pod_answer' | 'follow_up' | 'pushback' | 'new_ticket';
 export type PodRemarks = 'none' | 'written';
@@ -80,14 +80,14 @@ const ms = (iso: string | null | undefined) => {
 export type AskItem = 'unboxing' | 'pod_copy' | 'photos_label' | 'photos_contents' | 'packing' | 'pod_remarks' | 'other';
 
 /** "negative remarks … on the POD", "remarks were mentioned on the POD while accepting" */
-export const asksPodRemarks = (t: string) => /(negative )?remarks?\b[^.?]{0,60}\b(pod|proof of delivery)|\b(pod|proof of delivery)\b[^.?]{0,60}\bremarks?\b/i.test(t);
+export const asksPodRemarks = (t: string) => /(negative )?remarks?\b[^.?]{0,60}\b(pod|proof of delivery)|\b(pod|proof of delivery)\b[^.?]{0,60}\bremarks?\b/i.test(flat(t));
 /** "the AWB number is not clearly visible in the video" */
-export const awbNotVisible = (t: string) => /awb[^.]{0,40}not (clearly )?visible|label[^.]{0,30}not (clearly )?visible|not (clearly )?visible[^.]{0,30}(awb|label)/i.test(t);
+export const awbNotVisible = (t: string) => /awb[^.]{0,40}not (clearly )?visible|label[^.]{0,30}not (clearly )?visible|not (clearly )?visible[^.]{0,30}(awb|label)/i.test(flat(t));
 /** Shiprocket closed the old ticket and wants a new one */
-export const wantsNewTicket = (t: string) => /create a new ticket|raise a new ticket|previously resolved and closed/i.test(t);
+export const wantsNewTicket = (t: string) => /create a new ticket|raise a new ticket|previously resolved and closed/i.test(flat(t));
 /** "raised beyond the prescribed timeline / stipulated TAT / after the escalation window" */
 export const lateRejection = (t: string) =>
-	/beyond (?:the )?(?:\w+ )?(?:tat|timeline|window)|after the [\w'\- ]{0,30}escalation window|raised after 48 hours|reported beyond/i.test(t);
+	/beyond (?:the )?(?:\w+ )?(?:tat|timeline|window)|after the [\w'\- ]{0,30}escalation window|raised after 48 hours|reported beyond/i.test(flat(t));
 
 function itemOf(text: string): AskItem {
 	const t = text.toLowerCase();
@@ -104,7 +104,7 @@ function itemOf(text: string): AskItem {
 export function askList(body: string): { n: number; text: string; item: AskItem }[] {
 	const out: { n: number; text: string; item: AskItem }[] = [];
 	const rx = /(?:^|\n|\s)(\d)[).]\s+([^\n]+?)(?=\s+\d[).]\s|\n|$)/g;
-	for (const m of String(body ?? '').matchAll(rx)) {
+	for (const m of unwrap(body).matchAll(rx)) {
 		const n = Number(m[1]);
 		if (out.some((x) => x.n === n) || n < 1 || n > 9) continue;
 		const text = m[2].trim();
@@ -226,7 +226,7 @@ function evidenceReply(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): Draft
 	if (notVisible) {
 		// asked again ("still not clearly visible"): never send back what they already could not read
 		const before = (x.mail?.messages ?? []).filter((r) => r.direction === 'in' && r.gmail_id !== lastIn.gmail_id && r.received_at < lastIn.received_at && awbNotVisible(r.body ?? ''));
-		const repeat = /\bstill\b[^.]{0,40}not (clearly )?visible/i.test(body) || before.length > 0;
+		const repeat = /\bstill\b[^.]{0,40}not (clearly )?visible/i.test(flat(body)) || before.length > 0;
 		const sent = (x.mail?.messages ?? []).filter((r) => r.direction === 'out').map((r) => r.body ?? '').join('\n');
 		const fresh = (p: DraftParcel) => !!p.links.label && !sent.includes(p.links.label);
 		if (repeat && !ps.every(fresh)) {

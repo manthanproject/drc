@@ -70,6 +70,13 @@ export function ticketNoOf(m: Pick<RawMail, 'html' | 'subject' | 'text'>): strin
 	return txt ? txt[1] : null;
 }
 
+/** One line, single spaces. Gmail's getPlainBody() hard-wraps HTML-only mails (all of Shiprocket's), so any phrase can be
+ *  split over two lines ("unable to\nescalate this concern"): every wording check reads the text through this. */
+export const flat = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+/** Undo that hard wrap but keep real line breaks: a long line that does not end a sentence, followed by a line that is not blank, a list item or a bullet. */
+export const unwrap = (s: string) => String(s ?? '').replace(/([^\n]{44,}[^\n.!?:])\n(?=[^\n\s])(?!\s*(?:\d[).]|[-*•]))/g, '$1 ');
+
 /** The reply only: cut the quoted history ("On Sat, 5 Dec … wrote:", "> …"), squeeze spaces, at most 3,000 chars. */
 export function replyText(text: string): string {
 	let s = String(text ?? '').replace(/\r/g, '');
@@ -140,7 +147,7 @@ export function awbTextRows(text: string): AwbRow[] {
 
 /** What the courier's reply means for us. A request for details comes first; then row-level results win over wording. */
 export function kindOf(body: string, rows: AwbRow[]): MailKind {
-	const t = scanNames(body.toLowerCase());
+	const t = scanNames(flat(body).toLowerCase());
 	// auto-replies and the "how did we do?" survey sent when a ticket closes: nothing to read or answer
 	if (/non-working hours|we have received your (email|request)|ticket with id \d+ has been created|we hope we were able to help you|love to hear your thoughts on your experience/.test(t)) return 'ack';
 	if (/not received a response|proceeding to close|closed due to no response|close this ticket as we/.test(t)) return 'closed';
@@ -163,6 +170,7 @@ export function kindOf(body: string, rows: AwbRow[]): MailKind {
 export function replyByOf(body: string, kind: MailKind, receivedAt: string): string | null {
 	const at = Date.parse(receivedAt);
 	if (Number.isNaN(at)) return null;
+	body = flat(body);
 	const reopen = body.match(/reopen the ticket within (\d{1,3}) hours/i);
 	if (reopen) return new Date(at + Number(reopen[1]) * HOUR).toISOString();
 	if (kind === 'needs_reply') {
@@ -180,7 +188,7 @@ export function parseMail(m: RawMail): MailRow | null {
 	const out = /@dropy\.in/i.test(from);
 	const courier = out ? courierOf(String(m.to ?? '')) : courierOf(from);
 	if (!courier || !m.id || !m.thread_id || Number.isNaN(Date.parse(m.date))) return null;
-	if (!out && (SURVEY.test(m.subject ?? '') || SURVEY.test((m.text ?? '').slice(0, 600)))) return null;
+	if (!out && (SURVEY.test(m.subject ?? '') || SURVEY.test(flat((m.text ?? '').slice(0, 900))))) return null;
 	const body = replyText(m.text ?? decode(m.html ?? ''));
 	let rows = out ? [] : awbRows(m.html ?? '');
 	if (!out && !rows.length) rows = awbTextRows(body);
