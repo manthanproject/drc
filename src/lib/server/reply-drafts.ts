@@ -100,7 +100,10 @@ async function inputs(now: number): Promise<{ list: { t: TicketSummary; x: Draft
 						podRemarks: cx?.pod_remarks ?? null, product: rem.product, links: { unboxing: m.unboxing ?? null, photos: m.photos ?? null, label: m.label ?? null, packing: rem.packing }
 					};
 				});
-			const x: DraftInput = { courier: t.courier, ref: t.ref, ticketNo: ticketNoOfRef(t.ref), state: t.state, parcels, mail: t.mail, lastFollowAt: t.lastFollowAt, now };
+			// the courier may have moved the case to a new ticket no. in the same thread: quote the one they use now
+			const refNo = ticketNoOfRef(t.ref);
+			const live = t.mail?.messages.find((m) => m.direction === 'in' && m.kind !== 'ack')?.via_ticket || refNo;
+			const x: DraftInput = { courier: t.courier, ref: t.ref, ticketNo: live, firstTicket: live !== refNo ? refNo : null, state: t.state, parcels, mail: t.mail, lastFollowAt: t.lastFollowAt, now };
 			return { t, x };
 		});
 	return { list };

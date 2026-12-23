@@ -219,3 +219,17 @@ test('Shiprocket "unable to assist you further" is a rejection; the closing surv
 	const st = mailState([row('r', '2026-12-22T09:22:04Z', rej), row('s', '2026-12-22T09:22:05Z', csat)], Date.parse('2026-12-23T00:00:00Z'));
 	assert.equal(st.lastIn?.kind, 'rejected');
 });
+
+test('more Shiprocket closings read as rejections (#3286L, #0975B 22–23 Dec); a reminder that "may be unable to assist" does not', () => {
+	assert.equal(kindOf('We requested you to share the POD with negative remarks on 3rd December, but you failed to provide the required document within the given timeline. Therefore, we regret to inform you that we will not be able to process the claim in your favour.', []), 'rejected');
+	assert.equal(kindOf('Greetings from Shiprocket! As the POD is not available, we regret to inform you that we are unable to escalate this concern further with the courier partner.', []), 'rejected');
+	assert.equal(kindOf('Please note that if we do not hear back within this time, the ticket will be closed automatically, and we may be unable to assist further on this request.', []), 'update');
+});
+
+test('an adopted reply keeps the courier\'s own ticket no. (via_ticket)', () => {
+	const row = (gmail_id: string, ticket_no: string, direction: 'in' | 'out'): MailRow => ({
+		gmail_id, thread_id: 'T', courier: 'shiprocket', ticket_no, direction, sender: null, subject: null, received_at: '2026-12-22T09:59:14Z', body: '', kind: 'rejected', awb_rows: [], awbs: [], reply_by: null
+	});
+	const got = adoptThreadMail([row('o', '10296299', 'out')], [row('o', '10296299', 'out'), row('r', '11024278', 'in')], new Set(['10296299']));
+	assert.deepEqual(got.map((r) => [r.ticket_no, r.via_ticket]), [['10296299', '11024278']]);
+});

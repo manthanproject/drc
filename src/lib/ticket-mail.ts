@@ -30,6 +30,9 @@ export interface MailRow {
 	thread_id: string;
 	courier: 'velocity' | 'shiprocket';
 	ticket_no: string | null;
+	/** set by adoptThreadMail: the courier's own ticket no. on a reply filed under the DRC ticket (Shiprocket's new
+	 *  ticket after the old one closed, Velocity's [#1333xx]) — the number to quote back to them */
+	via_ticket?: string | null;
 	direction: 'in' | 'out';
 	sender: string | null;
 	subject: string | null;
@@ -150,7 +153,7 @@ export function kindOf(body: string, rows: AwbRow[]): MailKind {
 		if (tones.has('warn')) return 'in_progress';
 		return 'update';
 	}
-	if (NO.test(t) || /\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|unable to assist (you )?further|raised after 48 hours/.test(t)) return 'rejected';
+	if (NO.test(t) || /\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|(we are|we're) unable to assist (you )?further|not be able to process the claim|unable to escalate (this|the) concern|raised after 48 hours/.test(t)) return 'rejected';
 	if (/\bapproved\b|credit note (has been|will be|is) (issued|raised|processed)|will be credited|has been settled|\b(?:closed|closure) in your favou?r/.test(t)) return 'approved';
 	if (/in progress|being raised with|escalated (this|the)|7-10 working days|kindly allow us|re-escalated/.test(t)) return 'in_progress';
 	return 'update';
@@ -267,7 +270,7 @@ export function adoptThreadMail(rows: MailRow[], threadRows: MailRow[], known: S
 		const nos = tickets.get(`${r.courier}|${r.thread_id}`);
 		if (nos?.size !== 1) continue;
 		have.add(r.gmail_id);
-		out.push({ ...r, ticket_no: [...nos][0] });
+		out.push({ ...r, ticket_no: [...nos][0], via_ticket: r.ticket_no });
 	}
 	return out;
 }

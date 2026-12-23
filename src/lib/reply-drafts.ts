@@ -28,7 +28,8 @@ export interface DraftParcel {
 export interface DraftInput {
 	courier: Courier;
 	ref: string; // '#10908471'
-	ticketNo: string; // '10908471'
+	ticketNo: string; // '10908471': the courier's live ticket (its newest reply), quoted in every draft
+	firstTicket?: string | null; // the DRC ticket no. when the courier has since moved the case to ticketNo
 	state: 'reply_now' | 'replied' | 'follow_now' | 'waiting' | 'credit_due' | 'closed';
 	parcels: DraftParcel[]; // open + approved claims on the ticket
 	mail: TicketMailState | null;
@@ -115,8 +116,9 @@ export function askList(body: string): { n: number; text: string; item: AskItem 
 
 // ---------- the wording ----------
 
-const headLine = (x: DraftInput, p: DraftParcel) => `${x.ticketNo ? `Ticket ${x.ticketNo} · ` : ''}AWB ${p.awb} · Order ${p.orderName}`;
-const parcelHead = (x: DraftInput, ps: DraftParcel[]) => (ps.length === 1 ? [headLine(x, ps[0])] : [`Ticket ${x.ticketNo}`, ...ps.map((p) => `AWB ${p.awb} · ${p.orderName}`)]);
+const ticketLine = (x: DraftInput) => `Ticket ${x.ticketNo}${x.firstTicket ? ` (first raised as ${x.firstTicket})` : ''}`;
+const headLine = (x: DraftInput, p: DraftParcel) => `${x.ticketNo ? `${ticketLine(x)} · ` : ''}AWB ${p.awb} · Order ${p.orderName}`;
+const parcelHead = (x: DraftInput, ps: DraftParcel[]) => (ps.length === 1 ? [headLine(x, ps[0])] : [ticketLine(x), ...ps.map((p) => `AWB ${p.awb} · ${p.orderName}`)]);
 
 const found = (reason: string) =>
 	reason === 'wrong_product' ? 'The wrong product was found only when we opened it.'
@@ -285,7 +287,8 @@ function newTicket(x: DraftInput, ps: DraftParcel[], lastIn: MailRow): DraftPlan
 	const p = ps[0];
 	const what = p.reason === 'mdnd' ? 'RTO marked delivered but not received' : `${claimReasonLabel(p.reason)} in RTO`;
 	const out = ['Hi Team,', ''];
-	const first = p.raisedAt ? `We first raised it on ${dateLong(p.raisedAt)} as ticket ${x.ticketNo}` : `We first raised it as ticket ${x.ticketNo}`;
+	const orig = x.firstTicket ?? x.ticketNo;
+	const first = p.raisedAt ? `We first raised it on ${dateLong(p.raisedAt)} as ticket ${orig}` : `We first raised it as ticket ${orig}`;
 	out.push(`Please raise a delivery dispute for AWB ${p.awb} (${p.orderName}). ${first}. That ticket is now closed${wantsNewTicket(lastIn.body ?? '') ? ' and you asked us to raise a new one' : ''}.`, '');
 	const ev = evidenceLines(p, [], false);
 	if (!ev.given) return { need: 'no_evidence', claimIds: [p.claimId], text: 'Shiprocket wants a new ticket, but no unboxing video or photos are saved on this claim: add them on the parcel page first.' };

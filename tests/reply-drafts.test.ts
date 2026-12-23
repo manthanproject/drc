@@ -153,6 +153,10 @@ test('rejected as late: push back only when DRC can show it was raised in time',
 	// raised 5 days after the RTO: nothing to argue
 	const no = planReply(input([late], { parcels: [parcel({ rtoDeliveredAt: '2026-12-01T10:00:00Z', raisedAt: '2026-12-06T10:00:00Z' })] }));
 	assert.equal(no, null);
+	// #4204Z: DRC knows it as 10296299, Shiprocket answered as 11024278 — the draft quotes the live ticket and the first one
+	const moved = planReply(input([late], { ref: '#10296299', ticketNo: '11024278', firstTicket: '10296299', parcels: [parcel({ orderName: '#Dropy-4204Z', awb: '153508464163655', rtoDeliveredAt: '2026-12-04T03:00:00Z', raisedAt: '2026-12-05T14:00:00Z' })] }));
+	assert.ok(isPlan(moved));
+	assert.match(moved.body, /^Hi Team,\n\nTicket 11024278 \(first raised as 10296299\) · AWB 153508464163655 · Order #Dropy-4204Z\n/);
 });
 
 test('follow-up due: a short nudge; lost past 60 days asks to close in our favour', () => {
