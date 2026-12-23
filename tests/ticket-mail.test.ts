@@ -205,3 +205,17 @@ test('"kindly reshare a clear image" is a request for proof, not an update (#072
 	assert.equal(kindOf('Kindly re-share the unboxing video.', []), 'needs_reply');
 	assert.equal(kindOf('Please find the latest updates regarding your shipments.', []), 'update');
 });
+
+test('Shiprocket "unable to assist you further" is a rejection; the closing survey is not news (#0729G, 22 Dec)', () => {
+	const rej = 'Dear Seller, After a detailed review of the available evidence, we found that the shipment was delivered in good condition, with no visible signs of damage or tampering. The shipment was delivered in its original sealed packaging, which was found intact upon delivery. Since no evidence of tampering was observed, we are unable to establish that the product was missing from the shipment at the time of delivery. Based on our investigation, we are unable to assist you further in this case.';
+	const csat = "SHIPROCKET Hi Dropy India, Thanks for reaching out to us! We hope we were able to help you out. We'd love to hear your thoughts on your experience with us — and how we can make it even better!";
+	assert.equal(kindOf(rej, []), 'rejected');
+	assert.equal(kindOf(csat, []), 'ack');
+	// the survey lands a second after the rejection: the rejection stays the last word
+	const row = (gmail_id: string, received_at: string, body: string): MailRow => ({
+		gmail_id, thread_id: 'T', courier: 'shiprocket', ticket_no: '10932262', direction: 'in', sender: null, subject: null, received_at, body,
+		kind: kindOf(body, []), awb_rows: [], awbs: [], reply_by: null
+	});
+	const st = mailState([row('r', '2026-12-22T09:22:04Z', rej), row('s', '2026-12-22T09:22:05Z', csat)], Date.parse('2026-12-23T00:00:00Z'));
+	assert.equal(st.lastIn?.kind, 'rejected');
+});

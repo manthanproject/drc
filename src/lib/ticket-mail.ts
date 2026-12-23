@@ -138,7 +138,8 @@ export function awbTextRows(text: string): AwbRow[] {
 /** What the courier's reply means for us. A request for details comes first; then row-level results win over wording. */
 export function kindOf(body: string, rows: AwbRow[]): MailKind {
 	const t = scanNames(body.toLowerCase());
-	if (/non-working hours|we have received your (email|request)|ticket with id \d+ has been created/.test(t)) return 'ack';
+	// auto-replies and the "how did we do?" survey sent when a ticket closes: nothing to read or answer
+	if (/non-working hours|we have received your (email|request)|ticket with id \d+ has been created|we hope we were able to help you|love to hear your thoughts on your experience/.test(t)) return 'ack';
 	if (/not received a response|proceeding to close|closed due to no response|close this ticket as we/.test(t)) return 'closed';
 	// a request for proof beats any table: the ticket closes if nobody answers
 	if (/awaiting your response|request you to (kindly )?(re-?)?share|kindly (re-?)?share|share the (below|required|requested) details|provide the necessary information/.test(t)) return 'needs_reply';
@@ -149,7 +150,7 @@ export function kindOf(body: string, rows: AwbRow[]): MailKind {
 		if (tones.has('warn')) return 'in_progress';
 		return 'update';
 	}
-	if (NO.test(t) || /\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|raised after 48 hours/.test(t)) return 'rejected';
+	if (NO.test(t) || /\brejected\b|beyond tat|\bdeclined\b|unable to (pursue|reopen|proceed)|unable to assist (you )?further|raised after 48 hours/.test(t)) return 'rejected';
 	if (/\bapproved\b|credit note (has been|will be|is) (issued|raised|processed)|will be credited|has been settled|\b(?:closed|closure) in your favou?r/.test(t)) return 'approved';
 	if (/in progress|being raised with|escalated (this|the)|7-10 working days|kindly allow us|re-escalated/.test(t)) return 'in_progress';
 	return 'update';
