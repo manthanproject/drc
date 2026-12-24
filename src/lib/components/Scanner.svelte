@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import TorchButton from './TorchButton.svelte';
 	import { Torch, backCamera } from '#lib/torch.svelte.ts';
+	import { getDetector, type Detector } from '#lib/barcode.ts';
 	let { oncode }: { oncode: (code: string) => void } = $props();
 
 	let video = $state<HTMLVideoElement>();
@@ -11,27 +12,10 @@
 	let starting = $state(false);
 	let err = $state('');
 	let stream: MediaStream | null = null;
-	let detector: { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } | null = null;
+	let detector: Detector | null = null;
 	let raf = 0;
 	let last = 0;
 	let busy = false;
-
-	const FORMATS = ['code_128', 'code_39', 'code_93', 'codabar', 'itf', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code', 'data_matrix', 'pdf417'];
-
-	/** Native reader where the phone has one (Android Chrome), else a WebAssembly reader (iPhone, Windows). */
-	async function getDetector() {
-		const Native = (globalThis as any).BarcodeDetector;
-		if (Native?.getSupportedFormats) {
-			try {
-				const have: string[] = await Native.getSupportedFormats();
-				if (have.includes('code_128')) return new Native({ formats: FORMATS.filter((f) => have.includes(f)) });
-			} catch {
-				/* fall through */
-			}
-		}
-		const { BarcodeDetector } = await import('barcode-detector/ponyfill');
-		return new BarcodeDetector({ formats: FORMATS as any });
-	}
 
 	const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
 	const torch = new Torch({

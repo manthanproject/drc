@@ -343,6 +343,7 @@
 	<CollageCapture
 		bind:shots
 		{stamp}
+		awbs={[r.forward_awb, r.rto_awb]}
 		onclose={() => (collageOpen = false)}
 		onfile={(f) => {
 			collageOpen = false;

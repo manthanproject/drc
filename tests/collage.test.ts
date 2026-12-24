@@ -1,18 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collageLayout, fitInside, stampLines, stampTime, TILE } from '../src/lib/collage.ts';
+import { CAPTION, collageLayout, fitInside, LABEL, PHOTO, stampLines, stampTime } from '../src/lib/collage.ts';
 
-test('collage layout: 7 tiles, label double width, nothing overlaps or leaves the canvas', () => {
+test('collage layout: 7 tiles, big label, nothing overlaps or leaves the canvas', () => {
 	const L = collageLayout();
 	assert.equal(L.tiles.length, 7);
-	assert.equal(L.tiles[0].w, TILE * 2 + 10);
 	for (const t of L.tiles) assert.ok(t.x >= 0 && t.y > L.header.y + L.header.h && t.x + t.w <= L.width && t.y + t.h <= L.height);
 	for (let i = 0; i < 7; i++)
 		for (let j = i + 1; j < 7; j++) {
 			const a = L.tiles[i], b = L.tiles[j];
 			assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${i} overlaps ${j}`);
 		}
-	assert.ok(L.width * L.height < 2_600_000); // ~2.3 MP: a small JPEG
+	assert.ok(L.width * L.height < 6_000_000); // ~5.8 MP: under 2 MB as a JPEG, and under iPhone's canvas limit (16.7 MP)
+	assert.equal(Math.max(...L.tiles.map((t) => t.y + t.h)), L.height - 16); // both sides end on the same line
+	assert.equal(L.tiles[6].y + L.tiles[6].h, L.tiles[0].y + L.tiles[0].h);
+});
+
+test('an upright phone photo of the label keeps its full size: never shrunk below what a barcode reader needs', () => {
+	const t = collageLayout().tiles[0];
+	const r = fitInside(1080, 1920, { ...t, h: t.h - CAPTION });
+	assert.deepEqual([r.w, r.h], [LABEL.w, LABEL.h]);
+	assert.ok(fitInside(3000, 4000, { ...t, h: t.h - CAPTION }).w >= 900); // a 12 MP camera-app photo
+	const side = collageLayout().tiles[1];
+	assert.deepEqual([fitInside(1080, 1920, { ...side, h: side.h - CAPTION }).w, side.h - CAPTION], [PHOTO.w, PHOTO.h]);
 });
 
 test('photos fit inside their tile without cropping', () => {

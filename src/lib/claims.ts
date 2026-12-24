@@ -100,7 +100,7 @@ export const isMediaKind = (k: unknown): k is MediaKind => ALL_KINDS.includes(k 
 
 /** The 7 shots in the collage, in order. The label shot must show the AWB readably. */
 export const COLLAGE_SHOTS = [
-	{ key: 'label', label: 'Label (AWB readable)' },
+	{ key: 'label', label: 'Label' },
 	{ key: 'front', label: 'Front' },
 	{ key: 'back', label: 'Back' },
 	{ key: 'left', label: 'Left side' },

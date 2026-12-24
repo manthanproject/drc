@@ -4,14 +4,14 @@
 
 - Everything planned in October is built and live. Work now is small fixes and improvements from daily use.
 - Migrations 0001–0033 are applied. Next number: **0034**.
-- Tests: 207 unit tests, 29 SQL tests and the rig check all pass.
+- Tests: 212 unit tests, 29 SQL tests and the rig check all pass.
 - Open cases, tickets and account details: Project doc `claude/drc-handover.md`.
 
 ## Waiting on JD
 
 | What | How to see if it is done |
 |---|---|
-| His OK on the plan of 24 Dec: day report after scanning (why each parcel came back) and a new collage layout with the label at camera size | plan and measurements: Project doc `claude/drc-handover.md` |
+| His OK on the plan of 24 Dec: day report after scanning (why each parcel came back) | plan: Project doc `claude/drc-handover.md` |
 
 ## Offered, no answer yet
 
@@ -25,6 +25,7 @@
 | Courier replies drafted by themselves: proof, POD answer, follow-up, push-back on "raised late", new ticket | `src/lib/reply-drafts.ts`, `src/lib/server/reply-drafts.ts`, `api/mail/drafts`, 0032, `apps-script/mail-relay` |
 | Courier answers under a new ticket no. in the same Gmail thread count for the DRC ticket | `adoptThreadMail` in `src/lib/ticket-mail.ts` |
 | Label photo saved at full size next to the collage; a photo a courier could not read is never sent again | 0033, `CollageCapture.svelte`, `evidenceReply` |
+| Collage with the label at camera size; the AWB is read right after the label photo and again in the finished collage, "Take again" when it can't be read | `collage.ts`, `barcode.ts`, `awb-check.ts`, `LabelCheck.svelte`, `CollageCapture.svelte` |
 | Reading courier wording: more rejections, "kindly reshare", surveys, phrases split over two lines | `kindOf`, `flat`, `unwrap` in `src/lib/ticket-mail.ts` |
 | Torch, claim videos small enough for Shiprocket, Fix a video page | `torch.svelte.ts`, `mp4-flatten.ts`, `video-fix.ts` |
 | Claim videos have no sound: the recorder never opens the microphone; a gallery or camera-app video loses its sound track before the upload | `mp4-mute.ts`, `VideoRecorder.svelte`, `video-fix.ts` |
@@ -40,6 +41,7 @@
 - A courier mail can hold "approved" and "rejected" words together (an "RTO Approved" scan is not an approval). Add the real sentence to `tests/ticket-mail.test.ts` before changing `kindOf`.
 - The page JD sends right after a push can be the old deploy. Ask for a reload before debugging.
 - Chrome's recorder writes MP4s with a 0-second header, which courier portals refuse. `mp4-flatten.ts` repairs them. Shiprocket's real limit is about 10 MB, whatever its form says.
+- In the collage the label tile stays 1080 px wide. Narrower, the barcode stops being readable (at 257 px, the size until 24 Dec, never; from about 720 px only when the photo is perfectly sharp).
 - `npm run build` fails on JD's Windows PC (symlink permission). Harmless; Vercel builds on Linux.
 - Vercel's form for settings is broken for this project: use `npx vercel env add NAME production`, then an empty commit to redeploy.
 - One rejected Shiprocket login must not be retried in a loop: the account locks. The sync has a guard; keep it.

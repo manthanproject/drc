@@ -37,6 +37,8 @@ One line each, newest last in every block. Change one? Edit the line and add the
 | 19 Dec | A claim can be closed as rejected or written off from the parcel page. |
 | 19 Dec | Claim videos are recorded small enough for Shiprocket (about 10 MB). |
 | 21 Dec | Label photo is also saved at full size, because the collage makes the AWB hard to read. JD chose only this, not a separate label step. |
+| 24 Dec | The collage keeps all 7 photos, with the label large (1080 × 1920) on the left. The AWB is checked by the barcode reader right after the label photo; staff may still tap "Use anyway". (JD chose layout A; goes further than 21 Dec.) |
+| 24 Dec | The sharpened copy is only for the reader. A claim photo that is saved or sent is never touched up. |
 | 24 Dec | Claim videos carry no sound, whichever way they come in. The video itself is not re-encoded. |
 
 ## Tickets and mail

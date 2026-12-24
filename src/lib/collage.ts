@@ -1,10 +1,14 @@
 // Claim photo collage: 7 shots (label, front, back, 4 sides) in ONE image with a stamped header.
 // The layout is pure (tested); drawing runs in the browser on a canvas.
 
-export const TILE = 500;
+/** The label keeps the camera's own size (1080 × 1920, phone held upright): a barcode reader needs it about 900 px
+ *  wide. In the first layout (15 Oct – 24 Dec) it came out 257 px wide and no courier could read the AWB. */
+export const LABEL = { w: 1080, h: 1920 };
+/** The six other photos: two rows of three next to the label. */
+export const PHOTO = { w: 525, h: 933 };
 const GAP = 10;
 const PAD = 16;
-const HEAD = 104;
+const HEAD = 128;
 export const CAPTION = 44;
 
 export interface Rect {
@@ -14,16 +18,17 @@ export interface Rect {
 	h: number;
 }
 
-/** Row 1: label (2 tiles wide, the AWB stays readable), front, back. Row 2: the 4 sides. */
+/** Left: the label, full height. Right: front, back, left / right side, top, bottom. Tile height includes its caption. */
 export function collageLayout(): { width: number; height: number; header: Rect; tiles: Rect[] } {
-	const width = PAD * 2 + TILE * 4 + GAP * 3;
 	const top = PAD + HEAD + GAP;
-	const at = (col: number, row: number, span = 1): Rect => ({ x: PAD + col * (TILE + GAP), y: top + row * (TILE + GAP), w: TILE * span + GAP * (span - 1), h: TILE });
+	const right = PAD + LABEL.w + GAP;
+	const at = (col: number, row: number): Rect => ({ x: right + col * (PHOTO.w + GAP), y: top + row * (PHOTO.h + CAPTION + GAP), w: PHOTO.w, h: PHOTO.h + CAPTION });
+	const width = right + PHOTO.w * 3 + GAP * 2 + PAD;
 	return {
 		width,
-		height: top + TILE * 2 + GAP + PAD,
+		height: top + LABEL.h + CAPTION + PAD,
 		header: { x: PAD, y: PAD, w: width - PAD * 2, h: HEAD },
-		tiles: [at(0, 0, 2), at(2, 0), at(3, 0), at(0, 1), at(1, 1), at(2, 1), at(3, 1)]
+		tiles: [{ x: PAD, y: top, w: LABEL.w, h: LABEL.h + CAPTION }, at(0, 0), at(1, 0), at(2, 0), at(0, 1), at(1, 1), at(2, 1)]
 	};
 }
 
@@ -59,6 +64,7 @@ export async function buildCollage(shots: { label: string; file: Blob }[], stamp
 	c.width = L.width;
 	c.height = L.height;
 	const g = c.getContext('2d')!;
+	g.imageSmoothingQuality = 'high'; // photos are shrunk a lot: the browser's default looks rough
 	g.fillStyle = '#ffffff';
 	g.fillRect(0, 0, L.width, L.height);
 
@@ -68,10 +74,10 @@ export async function buildCollage(shots: { label: string; file: Blob }[], stamp
 	const [l1, l2] = stampLines(stamp, now);
 	g.fillStyle = '#ffffff';
 	g.textBaseline = 'middle';
-	g.font = '700 38px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-	g.fillText(l1, L.header.x + 24, L.header.y + 34, L.header.w - 48);
-	g.font = '500 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-	g.fillText(l2, L.header.x + 24, L.header.y + 76, L.header.w - 48);
+	g.font = '700 50px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+	g.fillText(l1, L.header.x + 28, L.header.y + 42, L.header.w - 56);
+	g.font = '500 36px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+	g.fillText(l2, L.header.x + 28, L.header.y + 94, L.header.w - 56);
 
 	for (let i = 0; i < L.tiles.length; i++) {
 		const t = L.tiles[i];
@@ -108,7 +114,7 @@ function toJpeg(c: HTMLCanvasElement, q: number): Promise<Blob> {
 }
 
 /** Respects the photo's own rotation (phones save portrait photos sideways + an EXIF flag). */
-async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
+export async function loadImage(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
 	if (typeof createImageBitmap === 'function') {
 		try {
 			return await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);

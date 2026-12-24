@@ -1,16 +1,21 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import PhotoCamera from './PhotoCamera.svelte';
+	import LabelCheck from './LabelCheck.svelte';
 	import { COLLAGE_SHOTS } from '#lib/claims.ts';
-	import { buildCollage, type Stamp } from '#lib/collage.ts';
+	import { buildCollage, collageLayout, LABEL, type Stamp } from '#lib/collage.ts';
+	import { checkAwbPhoto, warmUp, type PhotoCheck } from '#lib/barcode.ts';
 
 	// 7 photos (label, front, back, 4 sides) → one stamped collage image. The shots live in the parent (bind:shots),
-	// so closing this and opening it again keeps what was taken.
+	// so closing this and opening it again keeps what was taken. The label photo is read by the barcode reader at once,
+	// and the finished collage again: couriers refuse a claim when they can't read the AWB.
 	let {
 		shots = $bindable(),
 		stamp,
+		awbs,
 		onfile,
 		onclose
-	}: { shots: (File | null)[]; stamp: Stamp; onfile: (f: File) => void; onclose: () => void } = $props();
+	}: { shots: (File | null)[]; stamp: Stamp; awbs: (string | null | undefined)[]; onfile: (f: File) => void; onclose: () => void } = $props();
 
 	let camAt = $state<number | null>(null);
 	let chain = $state(false); // after a shot, open the camera for the next empty one
@@ -18,6 +23,8 @@
 	let busy = $state(false);
 	let err = $state('');
 	let preview = $state<{ url: string; file: File } | null>(null);
+	let previewCheck = $state<PhotoCheck | null>(null); // the AWB in the finished collage
+	let labelCheck = $state<{ url: string; result: PhotoCheck | null } | null>(null); // open right after a label photo
 	let camApp: HTMLInputElement;
 	let gallery: HTMLInputElement;
 	let appAt = 0;
@@ -38,7 +45,23 @@
 			URL.revokeObjectURL(preview.url);
 			preview = null;
 		}
+		if (i === 0) void checkLabel(f);
 	}
+	async function checkLabel(f: File) {
+		const mine = { url: URL.createObjectURL(f), result: null };
+		closeCheck();
+		labelCheck = mine;
+		const result = await checkAwbPhoto(f, awbs, LABEL);
+		if (labelCheck?.url === mine.url) labelCheck = { url: mine.url, result };
+	}
+	function closeCheck() {
+		if (labelCheck) URL.revokeObjectURL(labelCheck.url);
+		labelCheck = null;
+	}
+	onMount(() => {
+		warmUp();
+		return closeCheck;
+	});
 	function takeAll() {
 		if (nextEmpty < 0) return;
 		chain = true;
@@ -52,7 +75,15 @@
 		const i = camAt!;
 		setShot(i, f);
 		const n = shots.findIndex((x) => !x);
-		camAt = chain && n >= 0 ? n : null;
+		camAt = i !== 0 && chain && n >= 0 ? n : null; // the label waits for its check
+	}
+	function labelOk() {
+		closeCheck();
+		if (chain && nextEmpty >= 0) camAt = nextEmpty;
+	}
+	function labelAgain() {
+		closeCheck();
+		camAt = 0; // chain stays as it was: the other photos follow after this one
 	}
 	function useCameraApp() {
 		appAt = nextEmpty >= 0 ? nextEmpty : 0;
@@ -69,12 +100,14 @@
 		const files = [...(el.files ?? [])];
 		el.value = '';
 		const next = [...shots];
+		const had = next[0];
 		for (const f of files) {
 			const i = next.findIndex((x) => !x);
 			if (i < 0) break;
 			next[i] = f;
 		}
 		shots = next;
+		if (next[0] && next[0] !== had) void checkLabel(next[0]);
 	}
 	async function make() {
 		if (busy || filled < COLLAGE_SHOTS.length) return;
@@ -86,6 +119,9 @@
 				stamp
 			);
 			preview = { url: URL.createObjectURL(file), file };
+			previewCheck = null;
+			const t = collageLayout().tiles[0];
+			void checkAwbPhoto(file, awbs, LABEL, { ...t, h: LABEL.h }).then((c) => preview?.file === file && (previewCheck = c));
 		} catch (e) {
 			err = e instanceof Error ? e.message : 'Could not make the collage. Retake the last photo and try again.';
 		} finally {
@@ -109,7 +145,13 @@
 
 	<div class="body">
 		{#if preview}
-			<p class="small muted">This one image goes to the claim. Check the AWB is readable on the label photo.</p>
+			<div class="res" role="status">
+				{#if !previewCheck}<span class="pill p-mute">Checking the AWB…</span>
+				{:else if previewCheck.state === 'match'}<span class="pill p-ok">AWB readable ✓</span>
+				{:else if previewCheck.state === 'unknown'}<span class="pill p-warn">Look: can you read the AWB?</span>
+				{:else}<span class="pill p-bad">The AWB can't be read</span>{/if}
+				{#if previewCheck && previewCheck.state !== 'match'}<button class="go sm" onclick={() => { if (preview) URL.revokeObjectURL(preview.url); preview = null; retake(0); }}>Take the label again</button>{/if}
+			</div>
 			<img class="prev" src={preview.url} alt="Collage preview" />
 			<div class="row">
 				<button class="go accb" onclick={use}>Use this collage</button>
@@ -146,13 +188,17 @@
 {#if camAt !== null}
 	{#key camAt}
 		<PhotoCamera
-			label="{camAt + 1}/{COLLAGE_SHOTS.length} · {COLLAGE_SHOTS[camAt].label}"
+			label="{camAt + 1}/{COLLAGE_SHOTS.length} · {COLLAGE_SHOTS[camAt].label}{camAt === 0 ? ', close up' : ''}"
 			onclose={() => { camAt = null; chain = false; torchOn = false; }}
 			onfile={snapped}
 			{torchOn}
 			ontorch={(on) => (torchOn = on)}
 		/>
 	{/key}
+{/if}
+
+{#if labelCheck && camAt === null}
+	<LabelCheck url={labelCheck.url} check={labelCheck.result} next={chain && nextEmpty >= 0 ? `Next: ${COLLAGE_SHOTS[nextEmpty].label}` : 'OK'} onretake={labelAgain} onok={labelOk} />
 {/if}
 
 <style>
@@ -174,6 +220,9 @@
 	.go:disabled { opacity: 0.6; cursor: wait; }
 	.alt { display: flex; justify-content: center; gap: 18px; }
 	.link { background: none; border: 0; padding: 4px 0; color: var(--acc); font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
+	.res { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+	.res .pill { font-size: 13.5px; padding: 6px 12px; }
+	.go.sm { flex: none; min-height: 44px; font-size: 14px; }
 	.prev { width: 100%; border-radius: 12px; border: 1px solid var(--line); }
 	.err { color: var(--bad); }
 	.hide { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
