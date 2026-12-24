@@ -55,7 +55,9 @@ export async function mediaSession(rtoId: string, raw: unknown, origin: string) 
 	const r = await loadRto(rtoId);
 	try {
 		const folder = await claimFolder(r.order_no!, r.forward_awb!);
-		const name = mediaFileName(r.order_no!, String(kind), extOf(String(b.name ?? ''), mime), Date.now());
+		// the small copy says so in its name: it is the one to attach in Shiprocket's form
+		const small = kind === 'unboxing_video' && /_shiprocket\./.test(String(b.name ?? '')) ? '_shiprocket' : '';
+		const name = mediaFileName(r.order_no!, kind + small, extOf(String(b.name ?? ''), mime), Date.now());
 		const uploadUrl = await startUpload(folder.id, name, mime, size, origin);
 		return { uploadUrl, folderId: folder.id, folderUrl: folder.url, name };
 	} catch (e) {

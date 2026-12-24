@@ -9,7 +9,7 @@ SvelteKit 3 (Svelte 5 runes) on Vercel, Supabase Postgres, Google Drive for medi
 |---|---|---|
 | `/` Home | what needs action today, 48 h board, money status | `dashboard.ts`, `tat.ts` |
 | `/scan` | camera or USB scanner, status, reason, today's scans | `scan.ts`, `reason.ts`, `arrived.ts` |
-| `/rto/[id]`, `/rto/[id]/claim` | one parcel: history, actions, claim with video and photos | `claims.ts`, `collage.ts`, `barcode.ts` + `awb-check.ts` (is the AWB readable), `video-fix.ts` |
+| `/rto/[id]`, `/rto/[id]/claim` | one parcel: history, actions, claim with video and photos | `claims.ts`, `collage.ts`, `barcode.ts` + `awb-check.ts` (is the AWB readable), `video-fix.ts`, `video-rate.ts` |
 | `/rtos`, `/returns`, `/stock` | all RTOs, customer returns, Ready Stock | `returns.ts`, `stock.ts` |
 | `/claims` | disputes to raise, most urgent first | `queue.ts`, `tickets.ts` |
 | `/tickets` | every courier ticket, its mails, drafts, follow-ups | `ticket-desk.ts`, `ticket-mail.ts`, `followups.ts`, `reply-drafts.ts` |

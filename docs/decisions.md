@@ -39,6 +39,7 @@ One line each, newest last in every block. Change one? Edit the line and add the
 | 21 Dec | Label photo is also saved at full size, because the collage makes the AWB hard to read. JD chose only this, not a separate label step. |
 | 24 Dec | The collage keeps all 7 photos, with the label large (1080 × 1920) on the left. The AWB is checked by the barcode reader right after the label photo; staff may still tap "Use anyway". (JD chose layout A; goes further than 21 Dec.) |
 | 24 Dec | The sharpened copy is only for the reader. A claim photo that is saved or sent is never touched up. |
+| 24 Dec | Shiprocket parcels: DRC makes the small copy by itself, on the phone, never by cutting the video. Both files are kept; `…_shiprocket_…mp4` is the one for their form. Velocity videos stay as they are. |
 | 24 Dec | Claim videos carry no sound, whichever way they come in. The video itself is not re-encoded. |
 
 ## Tickets and mail

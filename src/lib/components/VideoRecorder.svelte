@@ -2,10 +2,12 @@
 	import { onMount } from 'svelte';
 	import TorchButton from './TorchButton.svelte';
 	import { Torch, backCamera } from '#lib/torch.svelte.ts';
+	import { askFor, knownFactor, overshoot, remember } from '#lib/video-rate.ts';
 
 	// In-app unboxing recorder: back camera at 720p, ~2 Mbps (≈12 MB for 40 s instead of ~42 MB from the camera app).
 	// No sound: the microphone is never opened, so the phone doesn't ask for it either (24 Dec 2026).
-	// limitBytes: Shiprocket parcels (its form takes about 10 MB): live size + "wrap up" nudge. bitrate: lower for them.
+	// limitBytes: Shiprocket parcels (its form takes about 10 MB): live size, lower bitrate, and less asked for on phones that
+	// record heavier than they are told (video-rate.ts). Still too big: the claim page makes a small copy by itself.
 	let { onfile, onclose, limitBytes = null, bitrate = 2_000_000 }: { onfile: (f: File) => void; onclose: () => void; limitBytes?: number | null; bitrate?: number } = $props();
 
 	const MAX_SECS = 300;
@@ -73,13 +75,16 @@
 		const mimeType = pickType();
 		chunks = [];
 		bytes = 0;
-		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrate });
+		const asked = limitBytes ? askFor(bitrate, knownFactor()) : bitrate;
+		const began = performance.now();
+		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: asked });
 		rec.ondataavailable = (e) => {
 			if (!e.data.size) return;
 			chunks.push(e.data);
 			bytes += e.data.size;
 		};
 		rec.onstop = () => {
+			remember(overshoot(asked, bytes, (performance.now() - began) / 1000));
 			const type = rec?.mimeType || mimeType || 'video/webm';
 			const ext = type.includes('mp4') ? 'mp4' : 'webm';
 			const file = new File(chunks, `unboxing.${ext}`, { type: type.split(';')[0] });
@@ -146,8 +151,8 @@
 	{:else}
 		<div class="tip" class:near class:over role={torch.note || near ? 'status' : undefined}>
 			{#if torch.note}{torch.note}
-			{:else if over}Over Shiprocket's limit. Stop now; DRC can shrink it after.
-			{:else if near}Wrap up now: Shiprocket takes videos up to about 9 MB.
+			{:else if over}Big for Shiprocket. Don't cut it short: DRC makes a small copy after.
+			{:else if near}Nearly at Shiprocket's size limit. Finish when you have shown everything.
 			{:else}{phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.'}{/if}
 		</div>
 		<div class="bottom">

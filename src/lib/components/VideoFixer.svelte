@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { SHIPROCKET_VIDEO_MAX, shiprocketVideoOk } from '#lib/claims.ts';
-	import { fixVideoHeader, muteVideo, shrinkVideo, videoSeconds, mb, clock } from '#lib/video-fix.ts';
+	import { fixVideoHeader, muteVideo, smallCopy, videoSeconds, mb, clock } from '#lib/video-fix.ts';
 
 	// file: start with this video (claim page). onresult: hand the ready video back instead of a Download button.
 	let { file = null, onresult, onclose }: { file?: File | null; onresult?: (f: File) => void; onclose?: () => void } = $props();
@@ -52,21 +52,17 @@
 		if (!src) return;
 		phase = 'working';
 		pct = 0;
+		note = '';
 		err = '';
 		abort = new AbortController();
 		const name = `${base(src)}_shiprocket.mp4`;
 		try {
-			let f = await shrinkVideo(src, SHIPROCKET_VIDEO_MAX, name, (p) => (pct = Math.round(p * 100)), abort.signal);
-			if (f.size > SHIPROCKET_VIDEO_MAX) {
-				note = 'Still a little big, one more pass, smaller…';
-				pct = 0;
-				f = await shrinkVideo(src, SHIPROCKET_VIDEO_MAX, name, (p) => (pct = Math.round(p * 100)), abort.signal, 0.7);
-			}
-			if (f.size > SHIPROCKET_VIDEO_MAX) {
-				phase = 'error';
-				err = `Came out at ${mb(f.size)}, still over the limit. The video is too long: record a shorter one (about 1 minute).`;
-				return;
-			}
+			let last = 0;
+			const f = await smallCopy(src, SHIPROCKET_VIDEO_MAX, name, (p) => {
+				if (p < last) note = 'Coming out too big, starting again smaller…';
+				last = p;
+				pct = Math.round(p * 100);
+			}, abort.signal);
 			done(f, `Shrunk from ${mb(src.size)} to ${mb(f.size)}.`);
 		} catch (e) {
 			if ((e as { name?: string })?.name === 'AbortError') {
