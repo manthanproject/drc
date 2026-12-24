@@ -1,6 +1,6 @@
 // Phase 4 auto-flags → courier tickets: parcels the panel dispute can't cover (stuck in transit, marked lost,
 // not received after the dispute window). One combined ticket per courier. Pure, tested.
-import { DAY, num, orderLabel, lastMove, isSheetOnly, isNonDropy, isStuck, eventText, type Rto, type Rules } from './dashboard.ts';
+import { DAY, num, orderLabel, lastMove, isSheetOnly, isNonDropy, isStuck, eventText, settledRtos, type Rto, type Rules } from './dashboard.ts';
 import { dateLong, dateTimeLong, carrierShort, placeText } from './claims.ts';
 export { placeText };
 
@@ -72,12 +72,16 @@ export function ticketRow(r: TicketRto, kind: TicketKind, now: number): TicketRo
 	};
 }
 
-/** Parcels to put on a courier ticket, one group per courier. Skips anything with an open claim (already raised). */
-export function buildTickets(rtos: TicketRto[], claims: { rto_id: string; status: string }[], rules: Rules, now: number): TicketGroup[] {
+/**
+ * Parcels to put on a courier ticket, one group per courier. Skips anything with an open claim (already raised) and anything
+ * settled (paid, rejected or written off), so `claims` must hold the closed ones too.
+ */
+export function buildTickets(rtos: TicketRto[], claims: { rto_id: string; status: string; close_result?: string | null }[], rules: Rules, now: number): TicketGroup[] {
 	const claimed = new Set(claims.filter((c) => OPEN.has(c.status)).map((c) => c.rto_id));
+	const settled = settledRtos(claims);
 	const by = new Map<string, TicketRow[]>();
 	for (const r of rtos) {
-		if (!r.courier || isSheetOnly(r) || claimed.has(r.id)) continue;
+		if (!r.courier || isSheetOnly(r) || claimed.has(r.id) || settled.has(r.id)) continue;
 		const kind = ticketKind(r, now, rules);
 		if (!kind) continue;
 		by.set(r.courier, [...(by.get(r.courier) ?? []), ticketRow(r, kind, now)]);

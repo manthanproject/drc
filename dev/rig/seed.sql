@@ -6,7 +6,11 @@ insert into rtos (id, courier, carrier_name, forward_awb, order_no, order_name, 
  ('00000000-0000-0000-0000-0000000000a4','shiprocket','Delhivery','100000000000004','9004C','#Dropy-9004C',1299,'claim','prepaid','rto_delivered', now()-interval '20 days', now()-interval '20 days', now()-interval '20 days'),
  ('00000000-0000-0000-0000-0000000000a5','velocity','Delhivery','100000000000005','9005','#Dropy-9005',1800,'claim','cod',null, null, null, now()-interval '62 days'),
  ('00000000-0000-0000-0000-0000000000a6','shiprocket','Delhivery','100000000000006','9006D','#Dropy-9006D',2100,'claim','prepaid','rto_delivered', now()-interval '4 days', now()-interval '4 days', now()-interval '4 days'),
- ('00000000-0000-0000-0000-0000000000a7','shiprocket','Delhivery','100000000000007','9007E','#Dropy-9007E',1999,'awaiting_receipt','prepaid','rto_delivered', now()-interval '1 day', null, now()-interval '1 day');
+ ('00000000-0000-0000-0000-0000000000a7','shiprocket','Delhivery','100000000000007','9007E','#Dropy-9007E',1999,'awaiting_receipt','prepaid','rto_delivered', now()-interval '1 day', null, now()-interval '1 day'),
+ -- 9008 and 9010: Velocity paid them as lost, so no page may ask to raise them again · 9009: its claim was withdrawn, so it may be raised
+ ('00000000-0000-0000-0000-0000000000a8','velocity','DTDC','7D100000008','9008','#Dropy-9008',2968,'in_flight','prepaid','rto_initiated', null, null, now()-interval '65 days'),
+ ('00000000-0000-0000-0000-0000000000a9','velocity','DTDC','7D100000009','9009','#Dropy-9009',1200,'in_flight','prepaid','rto_initiated', null, null, now()-interval '30 days'),
+ ('00000000-0000-0000-0000-0000000000b0','velocity','DTDC','7D100000010','9010','#Dropy-9010',1400,'awaiting_receipt','prepaid','rto_delivered', now()-interval '9 days', null, now()-interval '9 days');
 insert into claims (id, rto_id, courier, channel, reason, status, claimed_amount, raised_at, ticket_ref, follow_ups, last_follow_up_at, next_follow_up_at, description) values
  ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000a1','shiprocket','support_ticket','wrong_product','raised',1999, now()-interval '2 days','#90000001',0,null,now()+interval '1 day','Packing video: https://drive.google.com/file/d/PACK9001/view Item: Test Moisturising Cream 454g'),
  ('00000000-0000-0000-0000-0000000000c2','00000000-0000-0000-0000-0000000000a2','velocity','support_ticket','lost','escalated',2499, now()-interval '40 days','#900002',2,now()-interval '3 days',now()-interval '1 hour', null),
@@ -14,6 +18,16 @@ insert into claims (id, rto_id, courier, channel, reason, status, claimed_amount
  ('00000000-0000-0000-0000-0000000000c4','00000000-0000-0000-0000-0000000000a4','shiprocket','support_ticket','wrong_product','raised',1299, now()-interval '19 days','#90000004',1,null,now()+interval '1 day', null),
  ('00000000-0000-0000-0000-0000000000c5','00000000-0000-0000-0000-0000000000a5','velocity','support_ticket','lost','escalated',1800, now()-interval '40 days','#900005',2,now()-interval '2.5 days',now()-interval '2 hours', null),
  ('00000000-0000-0000-0000-0000000000c6','00000000-0000-0000-0000-0000000000a6','shiprocket','support_ticket','wrong_product','escalated',2100, now()-interval '3 days','#90000006',1,null,now()+interval '1 day', null);
+insert into claims (id, rto_id, courier, channel, reason, status, claimed_amount, raised_at, ticket_ref) values
+ ('00000000-0000-0000-0000-0000000000c8','00000000-0000-0000-0000-0000000000a8','velocity','support_ticket','lost','raised',2968, now()-interval '40 days','#900008'),
+ ('00000000-0000-0000-0000-0000000000c9','00000000-0000-0000-0000-0000000000a9','velocity','support_ticket','lost','raised',1200, now()-interval '25 days','#900009'),
+ ('00000000-0000-0000-0000-0000000000d0','00000000-0000-0000-0000-0000000000b0','velocity','support_ticket','lost','raised',1400, now()-interval '40 days','#900010');
+insert into credits (id, source, external_ref, row_hash, credit_date, amount) values
+ ('00000000-0000-0000-0000-0000000000e1','velocity_passbook','CN/9999/1','rig-cn-1', current_date-20, 3900);
+insert into credit_allocations (credit_id, claim_id, amount) values
+ ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000c8',2500), ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000d0',1400);
+update claims set status = 'closed', close_result = 'credited_full', closed_at = now()-interval '20 days' where ticket_ref in ('#900008','#900010');
+update claims set status = 'closed', close_result = 'withdrawn', closed_at = now()-interval '20 days' where ticket_ref = '#900009';
 insert into rto_media (rto_id, kind, drive_file_id, uploaded_at) values
  ('00000000-0000-0000-0000-0000000000a1','unboxing_video','VID9001',now()-interval '3 days'), ('00000000-0000-0000-0000-0000000000a1','collage','COL9001',now()-interval '3 days'),
  ('00000000-0000-0000-0000-0000000000a3','unboxing_video','VID9003',now()-interval '11 days'),

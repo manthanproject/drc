@@ -4,7 +4,7 @@ import { fail, UUID } from './actions.ts';
 import { rtosByIds, settings } from './rto-data.ts';
 import { cleanTicketRef } from '#lib/tickets.ts';
 import {
-	parseTokens, matchToken, planRow, deskTicketText, buildTicketDesk, OPEN_CLAIM,
+	parseTokens, matchToken, planRow, deskTicketText, buildTicketDesk, isPaidClaim, OPEN_CLAIM,
 	type DeskClaim, type DeskCourier, type PlanRow
 } from '#lib/ticket-desk.ts';
 import type { Rto } from '#lib/dashboard.ts';
@@ -118,10 +118,14 @@ export async function checkTicket(raw: unknown) {
 	const rtos = (data ?? []) as unknown as Rto[];
 
 	const open = new Map<string, DeskClaim>();
+	const paid = new Map<string, DeskClaim>();
 	if (rtos.length) {
-		const c = await db().from('claims').select(CLAIM_COLS).in('rto_id', rtos.map((r) => r.id)).in('status', [...OPEN_CLAIM]).order('created_at', { ascending: true });
+		const c = await db().from('claims').select(CLAIM_COLS).in('rto_id', rtos.map((r) => r.id)).in('status', [...OPEN_CLAIM, 'closed']).order('created_at', { ascending: true });
 		if (c.error) throw new Error(`claims: ${c.error.message}`);
-		for (const x of (c.data ?? []) as unknown as DeskClaim[]) open.set(x.rto_id, x); // newest wins
+		for (const x of (c.data ?? []) as unknown as DeskClaim[]) { // newest wins
+			if (OPEN_CLAIM.has(x.status)) open.set(x.rto_id, x);
+			else if (isPaidClaim(x)) paid.set(x.rto_id, x);
+		}
 	}
 
 	const ref = cleanTicketRef(b.ticket_ref);
@@ -139,7 +143,7 @@ export async function checkTicket(raw: unknown) {
 		for (const r of hits) {
 			if (seen.has(r.id)) continue;
 			seen.add(r.id);
-			rows.push(planRow(r, open.get(r.id) ?? null, ref, courier));
+			rows.push(planRow(r, open.get(r.id) ?? null, ref, courier, paid.get(r.id) ?? null));
 		}
 	}
 	const text = deskTicketText(rows);

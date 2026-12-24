@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTokens, planRow, matchToken, deskTicketText, followUpText, buildTicketDesk, ticketStateLabel, parcelStatus, type DeskClaim } from '../src/lib/ticket-desk.ts';
+import { parseTokens, planRow, matchToken, deskTicketText, followUpText, buildTicketDesk, ticketStateLabel, parcelStatus, isPaidClaim, type DeskClaim } from '../src/lib/ticket-desk.ts';
 import { buildTat, leftText, leftTone, MISSED_DAYS } from '../src/lib/tat.ts';
 import { DEFAULT_RULES, type Rto } from '../src/lib/dashboard.ts';
 
@@ -55,6 +55,18 @@ test('planRow: every case', () => {
 	const same = planRow(r, claim('6', 'h', { ticket_ref: '#129615' }), '#129615', 'velocity');
 	assert.equal(same.action, 'same');
 	assert.equal(same.ok, false);
+});
+
+test('planRow: a parcel the courier already paid is left out; an open claim on it still wins', () => {
+	const r = rto('p', { stage: 'in_flight', last_movement_at: iso(1500) });
+	const paid = claim('1', 'p', { status: 'closed', close_result: 'credited_full', reason: 'lost', ticket_ref: '#900008' });
+	const row = planRow(r, null, '900123', 'velocity', paid);
+	assert.deepEqual([row.action, row.ok, row.what], ['skip', false, 'Already paid on ticket #900008: nothing to claim']);
+	assert.equal(planRow(r, null, '900123', 'velocity', { ...paid, ticket_ref: null }).what, 'Already paid: nothing to claim');
+	assert.equal(planRow(r, claim('2', 'p', { status: 'approved', ticket_ref: '#900009' }), '900123', 'velocity', paid).action, 'credit_chase');
+	assert.deepEqual(['credited_full', 'short_paid_accepted', 'rejected_final', 'written_off', 'withdrawn', null].map((close_result) => isPaidClaim({ status: 'closed', close_result })),
+		[true, true, false, false, false, false]);
+	assert.equal(isPaidClaim({ status: 'raised', close_result: null }), false);
 });
 
 test('deskTicketText: one block per kind, each with its own request, signed Team Dropy', () => {

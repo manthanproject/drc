@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildQueue, windowNote } from '../src/lib/queue.ts';
-import { DEFAULT_RULES, type Rto } from '../src/lib/dashboard.ts';
+import { DEFAULT_RULES, settledRtos, type Rto } from '../src/lib/dashboard.ts';
 
 const NOW = Date.parse('2026-10-07T07:30:00Z');
 const H = 3_600_000;
@@ -41,6 +41,15 @@ test('queue: drafts + MDND candidates, most urgent first; raised listed separate
 	assert.equal(q.toFollow, 1);
 	assert.equal(q.olderNotReceived, 2);
 	assert.deepEqual(q.totals, { n: 3, value: 5000 + 2000 + 3000 });
+});
+
+test('queue: a parcel already paid as lost is not suggested as "not received" when the courier marks it delivered later', () => {
+	const rtos = [rto('3', { rto_delivered_at: iso(80) }), rto('5', { rto_delivered_at: iso(24 * 9) })];
+	const paid = settledRtos([{ rto_id: '3', status: 'closed', close_result: 'credited_full' }, { rto_id: '5', status: 'closed', close_result: 'credited_full' }]);
+	const before = buildQueue(rtos, [], {}, DEFAULT_RULES, NOW);
+	assert.deepEqual([before.toRaise.length, before.olderNotReceived], [1, 1]);
+	const after = buildQueue(rtos, [], {}, DEFAULT_RULES, NOW, paid);
+	assert.deepEqual([after.toRaise.length, after.olderNotReceived], [0, 0]);
 });
 
 test('window note', () => {

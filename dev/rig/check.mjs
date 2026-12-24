@@ -45,5 +45,9 @@ await post('/api/tickets/pod', { claim_ids: ['00000000-0000-0000-0000-0000000000
 assert.equal(relay().created, 1); assert.match(find(/9001A/)[1].body, /VID9001[\s\S]*COL9001|COL9001[\s\S]*VID9001/); ok('9001A: drafted after the one-tap POD answer');
 const html = await (await fetch(`${BASE}/tickets`, { headers: { cookie } })).text();
 assert.match(html, /Draft ready/); ok('Tickets page shows "Draft ready"');
+const claimsPage = await (await fetch(`${BASE}/claims`, { headers: { cookie } })).text();
+assert.match(claimsPage, /#9009\b/); assert.doesNotMatch(claimsPage, /#9008\b|#9010\b/); ok('Claims page: a parcel the courier already paid is not listed again');
+const paid = await post('/api/tickets/check', { text: '9008 9009', courier: 'velocity', ticket_ref: '900123' });
+assert.deepEqual(paid.rows.map((r) => [r.label, r.ok]), [['#9008', false], ['#9009', true]]); assert.match(paid.rows[0].what, /Already paid/); ok('New ticket: a paid parcel is left out');
 assert.equal((await fetch(`${BASE}/api/mail/drafts`)).status, 401); ok('no token, no drafts');
 console.log('RIG OK');

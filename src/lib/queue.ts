@@ -62,7 +62,8 @@ export function buildQueue(
 	claims: QueueClaim[],
 	mediaCount: Record<string, number | { have: number; need: number }>, // a plain number = old 4-piece evidence
 	rules: Rules,
-	now: number
+	now: number,
+	settled: ReadonlySet<string> = new Set() // settledRtos(): never suggested as not received
 ): Queue {
 	const byId = new Map(rtos.map((r) => [r.id, r]));
 	const openClaimRto = new Set(claims.filter((c) => OPEN.has(c.status)).map((c) => c.rto_id));
@@ -101,7 +102,7 @@ export function buildQueue(
 	}
 
 	for (const r of rtos) {
-		if (r.stage !== 'awaiting_receipt' || r.scanned_at || openClaimRto.has(r.id) || r.reship_state === 'pending') continue;
+		if (r.stage !== 'awaiting_receipt' || r.scanned_at || openClaimRto.has(r.id) || settled.has(r.id) || r.reship_state === 'pending') continue;
 		const t = ms(r.rto_delivered_at);
 		const deadline = t === null ? null : t + rules.windowDays * DAY;
 		if (t !== null && now - t < mdndWaitHours(r, rules) * 3_600_000) continue; // not 48 h yet (72 h DTDC)

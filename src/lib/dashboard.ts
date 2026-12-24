@@ -295,14 +295,20 @@ const toneFor = (i: Pick<ActionItem, 'daysLeft' | 'windowClosed' | 'kind'>): Ton
 	return 'warn';
 };
 
+/**
+ * Parcels whose claim is closed for good (paid, rejected or written off): settled, so no list may ask to raise them again.
+ * A withdrawn claim doesn't count: the parcel may still need a new one. Used by Home and by the Claims page.
+ */
+export const settledRtos = (claims: { rto_id: string; status: string; close_result?: string | null }[]): Set<string> =>
+	new Set(claims.filter((c) => c.status === 'closed' && c.close_result && c.close_result !== 'withdrawn').map((c) => c.rto_id));
+
 /** claimRtos: parcels outside the RTO list that hold an open claim (claimOnlyRtos), used only to label those claims. */
 export function needsAction(rtos: Rto[], claims: Claim[], rules: Rules, now: number, claimRtos: Rto[] = []): ActionItem[] {
 	const out: ActionItem[] = [];
 	const byId = new Map([...rtos, ...claimRtos].map((r) => [r.id, r]));
 	// a courier ticket (Phase 4) is an open claim on a parcel that keeps its stage: don't ask again
 	const claimed = new Set(claims.filter((c) => OPEN_CLAIM.has(c.status)).map((c) => c.rto_id));
-	// a parcel whose claim is closed (paid, or written off) is settled: never ask to raise it again
-	const settled = new Set(claims.filter((c) => c.status === 'closed' && c.close_result && c.close_result !== 'withdrawn').map((c) => c.rto_id));
+	const settled = settledRtos(claims);
 	const push = (i: Omit<ActionItem, 'tone' | 'href' | 'nonDropy'>) =>
 		out.push({ ...i, tone: toneFor(i), href: i.rto ? trackingUrl(i.rto) : null, nonDropy: i.rto ? isNonDropy(i.rto) : false });
 

@@ -4,7 +4,7 @@
 
 - Everything planned in October is built and live. Work now is small fixes and improvements from daily use.
 - Migrations 0001–0033 are applied. Next number: **0034**.
-- Tests: 216 unit tests, 29 SQL tests and the rig check all pass.
+- Tests: 219 unit tests, 29 SQL tests and the rig check all pass.
 - Open cases, tickets and account details: Project doc `claude/drc-handover.md`.
 
 ## Waiting on JD
@@ -30,10 +30,12 @@
 | Reading courier wording: more rejections, "kindly reshare", surveys, phrases split over two lines | `kindOf`, `flat`, `unwrap` in `src/lib/ticket-mail.ts` |
 | Torch, claim videos small enough for Shiprocket, Fix a video page | `torch.svelte.ts`, `mp4-flatten.ts`, `video-fix.ts` |
 | Claim videos have no sound: the recorder never opens the microphone; a gallery or camera-app video loses its sound track before the upload | `mp4-mute.ts`, `VideoRecorder.svelte`, `video-fix.ts` |
+| A parcel the courier has paid (or a claim we closed for good) is never listed again under Claims → Tickets to raise; New ticket and Add to DRC say "Already paid". The grey Mark raised button says what is missing | `settledRtos` in `src/lib/dashboard.ts`, `tickets.ts`, `queue.ts`, `isPaidClaim` in `ticket-desk.ts`, `TicketDraft.svelte` |
 | This memory and the test rig | `CLAUDE.md`, `docs/`, `dev/rig/` |
 
 ## Gotchas that cost time
 
+- **Every list that says "raise this" must skip `settledRtos()`**, so it has to load the closed claims too. Home did; Claims and Tickets only looked at open claims, and paid parcels were mailed to Velocity a second time (24 Dec).
 - **Gmail cuts HTML-only mails into short lines**, so a phrase can be split over two. Match wording on `flat(text)`, never on the raw body. The same goes for SQL: flatten whitespace first.
 - One courier mail can reject one parcel and keep another open (several "AWB: … –" lines). SQL that re-files mails must skip a body with more than one such line.
 - "Sync failed" in red is often the courier's own server being down. Check `/api/health` first; it goes green by itself on the next good run.

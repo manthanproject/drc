@@ -114,9 +114,9 @@
 					<input id="tk-on" class="date" type="date" bind:value={raisedOn} max={todayIst()} />
 				</div>
 				<button class="go accb wide" disabled={busy || !cleanRef} onclick={markRaised}>
-					{busy ? 'Saving…' : `✓ Mark raised on ${rows.length} parcel${rows.length > 1 ? 's' : ''}`}
+					{busy ? 'Saving…' : cleanRef ? `✓ Mark raised on ${rows.length} parcel${rows.length > 1 ? 's' : ''}` : 'Type the ticket no. to mark raised'}
 				</button>
-				<span class="small muted">Raised before DRC (like #106373)? Tick those parcels, type that ticket no. and the day it was raised.</span>
+				<span class="small muted">Sent by email? The ticket no. comes with their answer. Raised before DRC (like #106373)? Tick those parcels, type that ticket no. and the day it was raised.</span>
 			</div>
 		</li>
 	</ol>

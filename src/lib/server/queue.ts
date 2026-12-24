@@ -3,7 +3,7 @@ import { allRtos, claimOnlyRtos, settings } from './rto-data.ts';
 import { buildQueue, type QueueClaim } from '#lib/queue.ts';
 import { evidenceProgress } from '#lib/claims.ts';
 import { buildTickets } from '#lib/tickets.ts';
-import type { Rto } from '#lib/dashboard.ts';
+import { settledRtos, type Rto } from '#lib/dashboard.ts';
 
 const CLAIM_COLS =
 	'id, rto_id, courier, reason, status, channel, ticket_ref, ticket_url, claimed_amount, expected_amount, approved_amount, deadline_at, raised_at, approved_at, ' +
@@ -25,12 +25,15 @@ export interface PaneRto {
 
 /** Disputes queue: open claims + MDND candidates, with what the right-hand pane needs. Read only. */
 export async function loadQueue() {
-	const [listed, c, s] = await Promise.all([
+	const [listed, c, done, s] = await Promise.all([
 		allRtos(),
 		db().from('claims').select(CLAIM_COLS).in('status', ['draft', 'raised', 'waiting', 'approved', 'escalated']),
+		db().from('claims').select('rto_id, status, close_result').eq('status', 'closed').order('closed_at', { ascending: false }),
 		settings()
 	]);
 	if (c.error) throw new Error(`claims: ${c.error.message}`);
+	if (done.error) throw new Error(`closed claims: ${done.error.message}`);
+	const closed = (done.data ?? []) as { rto_id: string; status: string; close_result: string | null }[];
 	const claims = (c.data ?? []) as unknown as QueueClaim[];
 	// + customer returns not in stage 'claim' that hold an open claim (ticket on the return leg): label those claims
 	const extra = await claimOnlyRtos(listed, claims);
@@ -46,8 +49,8 @@ export async function loadQueue() {
 	for (const id of ids) counts[id] = evidenceProgress(media.filter((x) => x.rto_id === id).map((x) => x.kind));
 
 	const now = Date.now();
-	const queue = buildQueue(rtos, claims, counts, s.rules, now);
-	const tickets = buildTickets(listed, claims, s.rules, now);
+	const queue = buildQueue(rtos, claims, counts, s.rules, now, settledRtos(closed));
+	const tickets = buildTickets(listed, [...claims, ...closed], s.rules, now);
 	const want = new Set([...queue.toRaise, ...queue.raised].map((r) => r.rtoId));
 	const pane: Record<string, PaneRto> = {};
 	for (const r of rtos)

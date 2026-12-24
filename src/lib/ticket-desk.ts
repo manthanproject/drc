@@ -9,6 +9,9 @@ export type DeskCourier = 'velocity' | 'shiprocket';
 export const COURIERS: DeskCourier[] = ['velocity', 'shiprocket'];
 export const OPEN_CLAIM = new Set(['draft', 'raised', 'waiting', 'escalated', 'approved']);
 const LIVE = new Set(['raised', 'waiting', 'escalated']);
+/** Closed because the courier paid. A rejected or written-off claim may still go on a new ticket when somebody types it in. */
+export const isPaidClaim = (c: { status: string; close_result?: string | null }): boolean =>
+	c.status === 'closed' && (c.close_result === 'credited_full' || c.close_result === 'short_paid_accepted');
 const HOUR = 3_600_000;
 const ms = (iso: string | null | undefined) => {
 	const t = iso ? Date.parse(iso) : NaN;
@@ -85,7 +88,8 @@ export interface PlanRow {
 
 const STUCK_STAGES = new Set(['in_flight', 'delayed', 'lost']);
 
-export function planRow(r: Rto, open: DeskClaim | null, ticketRef: string, courier: DeskCourier | null): PlanRow {
+/** `paid`: the claim on this parcel the courier has already paid, when there is no open one. */
+export function planRow(r: Rto, open: DeskClaim | null, ticketRef: string, courier: DeskCourier | null, paid: DeskClaim | null = null): PlanRow {
 	const ref = cleanTicketRef(ticketRef);
 	const base = {
 		rtoId: r.id,
@@ -107,6 +111,7 @@ export function planRow(r: Rto, open: DeskClaim | null, ticketRef: string, couri
 	if (courier && r.courier !== courier) return skip(`Booked on ${r.courier === 'velocity' ? 'Velocity' : 'Shiprocket'}: raise it on that courier's ticket`);
 
 	if (!open) {
+		if (paid) return skip(`Already paid${paid.ticket_ref ? ` on ticket ${paid.ticket_ref}` : ''}: nothing to claim`);
 		if (r.stage === 'awaiting_receipt' && !r.scanned_at)
 			return { ...base, action: 'new_mdnd', what: 'New not-received claim on this ticket', reason: 'mdnd', ok: true, at: r.rto_delivered_at };
 		if (STUCK_STAGES.has(r.stage))

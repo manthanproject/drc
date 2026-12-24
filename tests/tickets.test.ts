@@ -52,6 +52,14 @@ test('tickets: stuck 7+ d, lost, not received after the window; grouped per cour
 	assert.ok(buildTickets(RTOS, CLAIMS, { ...DEFAULT_RULES, stuckDays: 5 }, NOW)[0].rows.some((r) => r.label === '#2001'));
 });
 
+test('tickets: a parcel the courier paid, rejected or we wrote off is never listed again; a withdrawn claim may be raised again', () => {
+	const labels = (close_result: string | null) =>
+		buildTickets(RTOS, [...CLAIMS, { rto_id: '1146', status: 'closed', close_result }, { rto_id: '2529', status: 'closed', close_result }], DEFAULT_RULES, NOW)[0].rows.map((r) => r.label);
+	for (const done of ['credited_full', 'short_paid_accepted', 'rejected_final', 'written_off'])
+		assert.deepEqual(labels(done), ['#1595', '#3082', 'Praveen', '#1098'], done);
+	for (const again of ['withdrawn', null]) assert.deepEqual(labels(again), ['#1146', '#1595', '#3082', 'Praveen', '#1098', '#2529'], String(again));
+});
+
 test('ticket text: sections only for kinds present, numbered lines, asks, total; no company name', () => {
 	const rows = buildTickets(RTOS, CLAIMS, DEFAULT_RULES, NOW)[0].rows.filter((r) => ['#1146', '#3082', '#2529'].includes(r.label));
 	const t = ticketText(rows, 7);
