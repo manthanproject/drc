@@ -1,7 +1,8 @@
 // Browser-side video helpers for claim evidence: repair DRC recordings and shrink big videos for Shiprocket.
 import { flattenMp4, isFragmentedMp4 } from './mp4-flatten.ts';
+import { muteMp4 } from './mp4-mute.ts';
 
-const MP4_TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4'];
+const MP4_TYPES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4'];
 /** The MP4 type this browser can record, or '' when it can't make MP4 at all. */
 export const mp4RecorderType = () => (typeof MediaRecorder === 'undefined' ? '' : (MP4_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''));
 
@@ -27,6 +28,9 @@ export async function fixVideoHeader(f: File, name = f.name): Promise<File> {
 	}
 }
 
+/** The same video without its sound track (no re-encode). Fix the header first: a recorder file can't be muted before. */
+export const muteVideo = (f: File): Promise<File> => (isMp4(f) ? muteMp4(f) : Promise.resolve(f));
+
 /** How long a video is, in seconds (0 if the browser can't tell). */
 export function videoSeconds(f: File): Promise<number> {
 	return new Promise((res) => {
@@ -44,10 +48,9 @@ export function videoSeconds(f: File): Promise<number> {
 }
 
 /** Re-record a video smaller, in this browser, so it fits under maxBytes: plays it once (as long as the video is)
- *  into a 720p recorder at a bitrate worked out from its length. Must be called straight from a tap (sound needs it).
+ *  into a 720p recorder at a bitrate worked out from its length. The copy has no sound.
  *  scale < 1 asks for a smaller result (second try). The screen has to stay open: a hidden tab pauses the job. */
 export async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: (p: number) => void, signal?: AbortSignal, scale = 1): Promise<File> {
-	const ac = new AudioContext(); // created inside the tap, before any await
 	const type = mp4RecorderType();
 	const video = document.createElement('video');
 	const url = URL.createObjectURL(f);
@@ -59,6 +62,7 @@ export async function shrinkVideo(f: File, maxBytes: number, name: string, onPro
 	try {
 		if (!type) throw new Error("This browser can't make MP4 videos. Open DRC in Chrome.");
 		video.playsInline = true;
+		video.muted = true;
 		video.preload = 'auto';
 		video.src = url;
 		await new Promise<void>((res, rej) => {
@@ -74,14 +78,9 @@ export async function shrinkVideo(f: File, maxBytes: number, name: string, onPro
 		canvas.width = w;
 		canvas.height = h;
 		const g = canvas.getContext('2d')!;
-		// sound goes into the recorder only, never to the speakers
-		const dest = ac.createMediaStreamDestination();
-		ac.createMediaElementSource(video).connect(dest);
-		await ac.resume();
-		const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-		const audioBps = 64_000;
-		const videoBps = Math.max(250_000, Math.min(2_500_000, Math.floor(((maxBytes * 0.88 * 8) / dur) * scale) - audioBps));
-		const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: videoBps, audioBitsPerSecond: audioBps });
+		const stream = canvas.captureStream(30);
+		const videoBps = Math.max(250_000, Math.min(2_500_000, Math.floor(((maxBytes * 0.88 * 8) / dur) * scale)));
+		const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: videoBps });
 		const chunks: Blob[] = [];
 		rec.ondataavailable = (e) => {
 			if (e.data.size) chunks.push(e.data);
@@ -117,7 +116,6 @@ export async function shrinkVideo(f: File, maxBytes: number, name: string, onPro
 		video.removeAttribute('src');
 		video.load();
 		URL.revokeObjectURL(url);
-		void ac.close().catch(() => {});
 	}
 }
 

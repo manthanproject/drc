@@ -1,25 +1,24 @@
 # Where DRC stands
 
-## START HERE (23 Dec 2026)
+## START HERE (24 Dec 2026)
 
 - Everything planned in October is built and live. Work now is small fixes and improvements from daily use.
 - Migrations 0001–0033 are applied. Next number: **0034**.
-- Tests: 202 unit tests, 29 SQL tests and the rig check all pass.
+- Tests: 207 unit tests, 29 SQL tests and the rig check all pass.
 - Open cases, tickets and account details: Project doc `claude/drc-handover.md`.
 
 ## Waiting on JD
 
 | What | How to see if it is done |
 |---|---|
-| Re-file SQL that goes with "Mail wording: read phrases across Gmail's hard line wraps" | ask JD; the two old rejections it fixes show under Rejected on Tickets |
-| Red **"Sync failed"** at the top of DRC (23 Dec evening), cause unknown | ask for the warning text on Home, or `select key, value from public.settings where key like '%sync%';` |
+| His OK on the plan of 24 Dec: day report after scanning (why each parcel came back) and a new collage layout with the label at camera size | plan and measurements: Project doc `claude/drc-handover.md` |
 
 ## Offered, no answer yet
 
 - Claim video: show "Hold the AWB label close to the camera first" for the first 3 seconds. Couriers reject videos where the AWB can't be read.
 - A short warehouse rule for wrong-product RTOs: write a negative remark on the POD, film the label first, raise the claim the same day.
 
-## Last built (19–23 Dec)
+## Last built (19–24 Dec)
 
 | Piece | Files |
 |---|---|
@@ -28,11 +27,14 @@
 | Label photo saved at full size next to the collage; a photo a courier could not read is never sent again | 0033, `CollageCapture.svelte`, `evidenceReply` |
 | Reading courier wording: more rejections, "kindly reshare", surveys, phrases split over two lines | `kindOf`, `flat`, `unwrap` in `src/lib/ticket-mail.ts` |
 | Torch, claim videos small enough for Shiprocket, Fix a video page | `torch.svelte.ts`, `mp4-flatten.ts`, `video-fix.ts` |
+| Claim videos have no sound: the recorder never opens the microphone; a gallery or camera-app video loses its sound track before the upload | `mp4-mute.ts`, `VideoRecorder.svelte`, `video-fix.ts` |
 | This memory and the test rig | `CLAUDE.md`, `docs/`, `dev/rig/` |
 
 ## Gotchas that cost time
 
 - **Gmail cuts HTML-only mails into short lines**, so a phrase can be split over two. Match wording on `flat(text)`, never on the raw body. The same goes for SQL: flatten whitespace first.
+- One courier mail can reject one parcel and keep another open (several "AWB: … –" lines). SQL that re-files mails must skip a body with more than one such line.
+- "Sync failed" in red is often the courier's own server being down. Check `/api/health` first; it goes green by itself on the next good run.
 - Supabase copies line breaks as `<br>` in pasted results. They are not in the data.
 - Velocity and Shiprocket often answer under a **new ticket number**. Look at the Gmail thread, not only the number.
 - A courier mail can hold "approved" and "rejected" words together (an "RTO Approved" scan is not an approval). Add the real sentence to `tests/ticket-mail.test.ts` before changing `kindOf`.

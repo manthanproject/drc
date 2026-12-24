@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { SHIPROCKET_VIDEO_MAX, shiprocketVideoOk } from '#lib/claims.ts';
-	import { fixVideoHeader, shrinkVideo, videoSeconds, mb, clock } from '#lib/video-fix.ts';
+	import { fixVideoHeader, muteVideo, shrinkVideo, videoSeconds, mb, clock } from '#lib/video-fix.ts';
 
 	// file: start with this video (claim page). onresult: hand the ready video back instead of a Download button.
 	let { file = null, onresult, onclose }: { file?: File | null; onresult?: (f: File) => void; onclose?: () => void } = $props();
@@ -29,11 +29,14 @@
 			return;
 		}
 		phase = 'checking';
-		const fixed = await fixVideoHeader(f, `${base(f)}.mp4`);
+		const headed = await fixVideoHeader(f, `${base(f)}.mp4`);
+		const fixed = await muteVideo(headed); // claim videos carry no sound
 		src = fixed;
 		secs = await videoSeconds(fixed);
 		if (shiprocketVideoOk(fixed.type || 'video/mp4', fixed.size) && /mp4|quicktime/.test(fixed.type || f.type)) {
-			done(fixed === f ? f : new File([fixed], `${base(f)}_shiprocket.mp4`, { type: 'video/mp4' }), fixed === f ? 'Already fine for Shiprocket.' : 'Header repaired. Same video, now readable by Shiprocket.');
+			const same = headed === f; // only the sound went: keep its own type (an iPhone .mov stays a .mov)
+			const ready = fixed === f ? f : new File([fixed], same ? f.name.replace(/(\.\w+)$/, '_mute$1') : `${base(f)}_shiprocket.mp4`, { type: same ? f.type : 'video/mp4' });
+			done(ready, fixed === f ? 'Already fine for Shiprocket.' : [same ? '' : 'Header repaired. Same video, now readable by Shiprocket.', fixed === headed ? '' : 'Sound removed.'].filter(Boolean).join(' '));
 		} else phase = 'big';
 	}
 

@@ -15,7 +15,7 @@ SvelteKit 3 (Svelte 5 runes) on Vercel, Supabase Postgres, Google Drive for medi
 | `/tickets` | every courier ticket, its mails, drafts, follow-ups | `ticket-desk.ts`, `ticket-mail.ts`, `followups.ts`, `reply-drafts.ts` |
 | `/money`, `/refunds` | passbook upload, credit notes; refund decisions | `money.ts`, `refunds.ts` |
 | `/sheet` | Return Orders tab ↔ DRC differences | `sheet-sync.ts` |
-| `/fix-video` | repair or shrink a claim video | `mp4-flatten.ts` |
+| `/fix-video` | repair, mute or shrink a claim video | `mp4-flatten.ts`, `mp4-mute.ts` |
 
 ## Tables
 | Table | Holds |
@@ -43,7 +43,7 @@ Migrations are in `supabase/migrations`, numbered. The header of each says what 
 | returns | 30 min | customer return pickups |
 | ready-stock, sheet | 15 min | the two sheet tabs |
 
-Last results: `settings` keys `*_last_sync`. "Sync failed" in the header reads these.
+Last results: `settings` keys `*_last_sync`. "Sync failed" in the header reads `velocity_last_sync` only; `/api/health` shows them all.
 
 ## Mail: from courier answer to draft
 1. The **Mail Relay** (`apps-script/mail-relay/Code.gs`, trigger `relay()` every 10 min) posts new courier mails to `/api/mail/ingest`.

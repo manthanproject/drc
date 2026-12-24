@@ -5,7 +5,7 @@
 	import BottomNav from '#lib/components/BottomNav.svelte';
 	import VideoRecorder from '#lib/components/VideoRecorder.svelte';
 	import VideoFixer from '#lib/components/VideoFixer.svelte';
-	import { fixVideoHeader } from '#lib/video-fix.ts';
+	import { fixVideoHeader, muteVideo } from '#lib/video-fix.ts';
 	import CollageCapture from '#lib/components/CollageCapture.svelte';
 	import ArrivedClaim from '#lib/components/ArrivedClaim.svelte';
 	import UndoBar from '#lib/components/UndoBar.svelte';
@@ -128,7 +128,8 @@
 	async function upload(kind: Kind, file: File) {
 		if (kind === 'unboxing_video') {
 			media[kind] = { state: 'uploading', pct: 0 };
-			file = await fixVideoHeader(file); // DRC/Chrome recordings: rebuild the 0-second header (same video)
+			// DRC/Chrome recordings: rebuild the 0-second header (same video). Camera app or gallery: take the sound out
+			file = await muteVideo(await fixVideoHeader(file));
 			lastVideo = file;
 		}
 		const type = file.type || (kind === 'unboxing_video' ? 'video/mp4' : 'image/jpeg');

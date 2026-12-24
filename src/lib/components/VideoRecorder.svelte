@@ -4,6 +4,7 @@
 	import { Torch, backCamera } from '#lib/torch.svelte.ts';
 
 	// In-app unboxing recorder: back camera at 720p, ~2 Mbps (≈12 MB for 40 s instead of ~42 MB from the camera app).
+	// No sound: the microphone is never opened, so the phone doesn't ask for it either (24 Dec 2026).
 	// limitBytes: Shiprocket parcels (its form takes about 10 MB): live size + "wrap up" nudge. bitrate: lower for them.
 	let { onfile, onclose, limitBytes = null, bitrate = 2_000_000 }: { onfile: (f: File) => void; onclose: () => void; limitBytes?: number | null; bitrate?: number } = $props();
 
@@ -14,7 +15,7 @@
 	let secs = $state(0);
 	let bytes = $state(0);
 	// the recorder hands over data every few seconds: until then, estimate from the bitrate
-	const size = $derived(Math.max(bytes, (secs * (bitrate + 64_000)) / 8));
+	const size = $derived(Math.max(bytes, (secs * bitrate) / 8));
 	const near = $derived(!!limitBytes && size >= limitBytes * 0.8);
 	const over = $derived(!!limitBytes && size >= limitBytes);
 	let stream: MediaStream | null = null;
@@ -41,7 +42,7 @@
 		tip: 'Use more light, or the camera app.'
 	});
 
-	const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+	const TYPES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
 	const pickType = () => (typeof MediaRecorder === 'undefined' ? '' : TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? '');
 
 	async function start() {
@@ -53,15 +54,11 @@
 		}
 		const video720 = backCamera(SIZE);
 		try {
-			stream = await navigator.mediaDevices.getUserMedia({ video: video720, audio: true });
-		} catch {
-			try {
-				stream = await navigator.mediaDevices.getUserMedia({ video: video720 }); // mic blocked → video only
-			} catch (e) {
-				phase = 'error';
-				errText = e instanceof Error && e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in the browser, or use the camera app.' : 'No camera found. Use the camera app or choose a file.';
-				return;
-			}
+			stream = await navigator.mediaDevices.getUserMedia({ video: video720, audio: false });
+		} catch (e) {
+			phase = 'error';
+			errText = e instanceof Error && e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in the browser, or use the camera app.' : 'No camera found. Use the camera app or choose a file.';
+			return;
 		}
 		if (video) {
 			video.srcObject = stream;
@@ -76,7 +73,7 @@
 		const mimeType = pickType();
 		chunks = [];
 		bytes = 0;
-		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrate, audioBitsPerSecond: 64_000 });
+		rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrate });
 		rec.ondataavailable = (e) => {
 			if (!e.data.size) return;
 			chunks.push(e.data);
