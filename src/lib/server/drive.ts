@@ -5,6 +5,7 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const API = 'https://www.googleapis.com/drive/v3/files';
 
 let cached: { token: string; until: number } | null = null;
+let asking: Promise<string> | null = null; // one question to the uploader at a time, however many Drive calls wait for it
 let rootId: string | null = null;
 
 /** Drive call failed: the HTTP status (401, 403, 502…) is shown to staff so problems can be told apart. */
@@ -21,6 +22,9 @@ export class DriveError extends Error {
  */
 async function driveToken(fresh = false): Promise<string> {
 	if (!fresh && cached && Date.now() < cached.until) return cached.token;
+	return (asking ??= askToken().finally(() => (asking = null)));
+}
+async function askToken(): Promise<string> {
 	if (!DRC_UPLOADER_URL || !DRC_UPLOADER_TOKEN) throw new DriveError('env', 'DRC Uploader env vars missing');
 	let last: unknown;
 	for (let attempt = 0; attempt < 2; attempt++) {
@@ -88,13 +92,14 @@ export async function claimFolder(orderNo: string, awb: string): Promise<{ id: s
 	return { id, url: `https://drive.google.com/drive/folders/${id}` };
 }
 
-/** Starts a resumable upload the phone can PUT to directly (CORS allowed for `origin`). */
+/** Starts a resumable upload the phone can PUT to directly (CORS allowed for `origin`). properties: small notes kept on the file. */
 export async function startUpload(
 	folderId: string,
 	name: string,
 	mimeType: string,
 	size: number,
-	origin: string
+	origin: string,
+	properties?: Record<string, string>
 ): Promise<string> {
 	const r = await withToken((token) =>
 		fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType', {
@@ -106,7 +111,7 @@ export async function startUpload(
 				'x-upload-content-length': String(size),
 				origin
 			},
-			body: JSON.stringify({ name, parents: [folderId] })
+			body: JSON.stringify({ name, parents: [folderId], ...(properties ? { properties } : {}) })
 		})
 	);
 	const location = r.headers.get('location');
@@ -144,6 +149,45 @@ export async function ensureShortcut(folderId: string, targetId: string, name: s
 	return { id: made.id, created: true };
 }
 
+export interface DriveMeta {
+	id: string;
+	name: string;
+	size: number | null;
+	mime: string | null;
+}
+const FIELDS = 'id,name,size,mimeType';
+const meta = (f: { id: string; name: string; size?: string; mimeType?: string }): DriveMeta => ({ id: f.id, name: f.name, size: Number(f.size) > 0 ? Number(f.size) : null, mime: f.mimeType ?? null });
+
+/** Size and type of one file (also a DROPPY packing video we can only view). */
+export const driveMeta = async (id: string): Promise<DriveMeta> =>
+	meta(await api(`${API}/${encodeURIComponent(id)}?fields=${FIELDS}&supportsAllDrives=true`));
+
+/** Bytes from…to (both included) of a file, and its full size. */
+export async function drivePiece(id: string, from: number, to: number): Promise<{ bytes: ArrayBuffer; total: number }> {
+	const r = await withToken((token) =>
+		fetch(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { headers: { authorization: `Bearer ${token}`, range: `bytes=${from}-${to}` } })
+	);
+	if (!r.ok) throw new DriveError(`Drive ${r.status}`, `Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+	// "bytes 0-3999999/58980509"; without it Drive sent the whole file
+	const total = Number(r.headers.get('content-range')?.split('/')[1]) || Number(r.headers.get('content-length')) || 0;
+	return { bytes: await r.arrayBuffer(), total };
+}
+
+/** Small copies made for a courier's form say in their name what they are, and in their notes which video they come from. */
+export const SMALL_NAME = /_small_\d{8}/;
+export interface SmallCopy extends DriveMeta {
+	of: string; // Drive id of the full video
+	awb: string; // 'yes' | 'no' | ''
+}
+/** The small copies DRC keeps for this parcel, newest first. */
+export async function smallCopies(rtoId: string): Promise<SmallCopy[]> {
+	const query = `properties has { key='drc_small' and value='${q(rtoId)}' } and trashed = false`;
+	const list = await api<{ files: { id: string; name: string; size?: string; mimeType?: string; properties?: Record<string, string> }[] }>(
+		`${API}?q=${encodeURIComponent(query)}&fields=files(${FIELDS},properties)&orderBy=${encodeURIComponent('createdTime desc')}&pageSize=20`
+	);
+	return list.files.map((f) => ({ ...meta(f), of: f.properties?.drc_of ?? '', awb: f.properties?.drc_awb ?? '' }));
+}
+
 /**
  * After a claim is saved: files DRC put in the claim folder that the claim does NOT use (retakes, failed tries)
  * go to Drive's Trash (30-day undo, never deleted). Only names DRC made (`<order>_…`), never shortcuts.
@@ -156,7 +200,7 @@ export async function trashUnused(folderId: string, keepIds: string[], prefix: s
 	const keep = new Set(keepIds);
 	let n = 0;
 	for (const f of list.files) {
-		if (keep.has(f.id) || !f.name.startsWith(prefix) || f.mimeType === 'application/vnd.google-apps.shortcut' || / \(shortcut\)$/.test(f.name)) continue;
+		if (keep.has(f.id) || !f.name.startsWith(prefix) || f.mimeType === 'application/vnd.google-apps.shortcut' || / \(shortcut\)$/.test(f.name) || SMALL_NAME.test(f.name)) continue;
 		await api(`${API}/${encodeURIComponent(f.id)}?fields=id`, { method: 'PATCH', body: JSON.stringify({ trashed: true }) });
 		n++;
 	}

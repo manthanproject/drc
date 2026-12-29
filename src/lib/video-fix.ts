@@ -1,11 +1,13 @@
-// Browser-side video helpers for claim evidence: repair DRC recordings and shrink big videos for Shiprocket.
+// Browser-side video helpers for claim evidence: repair DRC recordings and shrink big videos for the couriers' forms.
 import { flattenMp4, isFragmentedMp4 } from './mp4-flatten.ts';
 import { muteMp4 } from './mp4-mute.ts';
-import { askFor, knownFactor, overshoot, projected, remember } from './video-rate.ts';
+import { askFor, copyShape, knownFactor, overshoot, projected, remember } from './video-rate.ts';
 
 const MP4_TYPES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4'];
 /** The MP4 type this browser can record, or '' when it can't make MP4 at all. */
-export const mp4RecorderType = () => (typeof MediaRecorder === 'undefined' ? '' : (MP4_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''));
+export const mp4RecorderType = (types = MP4_TYPES) => (typeof MediaRecorder === 'undefined' ? '' : (types.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''));
+/** Above 1080p: a level made for that size, and the profile that keeps a label sharper at the same file size. */
+const BIG_TYPES = ['video/mp4;codecs=avc1.640033', ...MP4_TYPES.slice(1)];
 
 const isMp4 = (f: File) => /mp4|quicktime/.test(f.type) || /\.(mp4|m4v|mov)$/i.test(f.name);
 
@@ -48,6 +50,15 @@ export function videoSeconds(f: File): Promise<number> {
 	});
 }
 
+/** This phone or PC has no decoder for the video (packing videos are 4K H.265). */
+export class CantPlay extends Error {
+	constructor() {
+		super("This device can't play this video. Try it on your phone.");
+	}
+}
+
+const PART_WAY = 'The copy stopped part-way. Try again, or make it on your phone.';
+
 /** The pass was stopped early because it was coming out too big. factor: how much heavier than asked the phone records. */
 class TooBig extends Error {
 	factor: number;
@@ -57,16 +68,16 @@ class TooBig extends Error {
 	}
 }
 
-/** The same video small enough for Shiprocket's form, made on this phone. Takes about as long as the video. If a pass
- *  comes out too big it starts again, asking for less by what was measured. The copy has no sound. */
-export async function smallCopy(f: File, maxBytes: number, name: string, onProgress: (p: number) => void, signal?: AbortSignal): Promise<File> {
+/** The same video small enough for the courier's form, made on this phone or PC. Takes about as long as the video. If a pass
+ *  comes out too big it starts again, asking for less by what was measured. The copy has no sound. far: see copyShape. */
+export async function smallCopy(f: File, maxBytes: number, name: string, onProgress: (p: number) => void, signal?: AbortSignal, far?: boolean): Promise<File> {
 	// keep the screen on: a phone that goes to sleep stops the job
 	const lock = await (navigator as any).wakeLock?.request?.('screen').catch(() => null);
 	try {
 		let factor = knownFactor() ?? 1;
 		for (let pass = 1; ; pass++) {
 			try {
-				const out = await shrinkVideo(f, maxBytes, name, onProgress, signal, factor, pass < 3);
+				const out = await shrinkVideo(f, maxBytes, name, onProgress, signal, factor, pass < 3, far);
 				if (out.size <= maxBytes) return out;
 				if (pass >= 3) throw new Error(`Came out at ${mb(out.size)}, still too big. The video is too long.`);
 				factor *= Math.max(1.1, (out.size / maxBytes) * 1.05);
@@ -82,10 +93,9 @@ export async function smallCopy(f: File, maxBytes: number, name: string, onProgr
 	}
 }
 
-/** One pass: plays the video once into a 720p recorder at a bitrate worked out from its length and the phone's factor.
+/** One pass: plays the video once into a recorder (size: copyShape) at a bitrate worked out from its length and the phone's factor.
  *  The screen has to stay open: a hidden tab pauses the job. */
-async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: (p: number) => void, signal: AbortSignal | undefined, factor: number, mayStop: boolean): Promise<File> {
-	const type = mp4RecorderType();
+async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: (p: number) => void, signal: AbortSignal | undefined, factor: number, mayStop: boolean, far?: boolean): Promise<File> {
 	const video = document.createElement('video');
 	const url = URL.createObjectURL(f);
 	let raf = 0;
@@ -95,28 +105,33 @@ async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: 
 		else void video.play().catch(() => {});
 	};
 	try {
-		if (!type) throw new Error("This browser can't make MP4 videos. Open DRC in Chrome.");
+		if (!mp4RecorderType()) throw new Error("This browser can't make MP4 videos. Open DRC in Chrome.");
 		video.playsInline = true;
 		video.muted = true;
 		video.preload = 'auto';
 		video.src = url;
 		await new Promise<void>((res, rej) => {
 			video.onloadedmetadata = () => res();
-			video.onerror = () => rej(new Error("This video can't be opened here."));
+			video.onerror = () => rej(new CantPlay());
 		});
 		const dur = video.duration;
 		if (!Number.isFinite(dur) || dur <= 0) throw new Error("Can't read this video's length.");
-		const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-		const w = Math.max(2, Math.round((video.videoWidth * k) / 2) * 2);
-		const h = Math.max(2, Math.round((video.videoHeight * k) / 2) * 2);
+		if (!video.videoWidth) throw new CantPlay(); // sound only: this device has no decoder for the picture (4K H.265)
+		const { w, h, fps } = copyShape(video.videoWidth, video.videoHeight, far);
+		const type = mp4RecorderType(Math.max(w, h) > 1920 ? BIG_TYPES : MP4_TYPES);
 		const canvas = document.createElement('canvas');
 		canvas.width = w;
 		canvas.height = h;
 		const g = canvas.getContext('2d')!;
-		const stream = canvas.captureStream(30);
+		const stream = canvas.captureStream(fps);
 		const videoBps = askFor(Math.min(2_500_000, (maxBytes * 0.88 * 8) / dur), factor);
 		let bytes = 0;
-		let tooBig: (e: Error) => void = () => {};
+		let early: Error | null = null;
+		let stopWith: (e: Error) => void = () => {};
+		const giveUp = (e: Error) => {
+			early ??= e;
+			stopWith(e);
+		};
 		const recorder = (rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: videoBps }));
 		const chunks: Blob[] = [];
 		recorder.ondataavailable = (e) => {
@@ -125,8 +140,9 @@ async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: 
 			bytes += e.data.size;
 			const at = video.currentTime;
 			// far over after a good part of the video: don't play the rest for nothing
-			if (mayStop && at > Math.max(8, dur * 0.2) && at < dur * 0.8 && projected(bytes, at, dur) > maxBytes * 1.15) tooBig(new TooBig(overshoot(videoBps, bytes, at) ?? 1));
+			if (mayStop && at > Math.max(8, dur * 0.2) && at < dur * 0.8 && projected(bytes, at, dur) > maxBytes * 1.15) giveUp(new TooBig(overshoot(videoBps, bytes, at) ?? 1));
 		};
+		recorder.onerror = () => giveUp(new Error(PART_WAY)); // the encoder of this device gave up
 		const stopped = new Promise<void>((res) => (recorder.onstop = () => res()));
 		const draw = () => {
 			g.drawImage(video, 0, 0, w, h);
@@ -141,7 +157,8 @@ async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: 
 		await video.play();
 		draw();
 		await new Promise<void>((res, rej) => {
-			tooBig = rej;
+			stopWith = rej;
+			if (early) rej(early);
 			video.onended = () => res();
 			video.onerror = () => rej(new Error('The video stopped playing part-way.'));
 			if (signal?.aborted) rej(new DOMException('Stopped', 'AbortError'));
@@ -152,13 +169,16 @@ async function shrinkVideo(f: File, maxBytes: number, name: string, onProgress: 
 		await stopped;
 		remember(overshoot(videoBps, bytes, dur));
 		onProgress(1);
-		return fixVideoHeader(new File(chunks, name, { type: 'video/mp4' }), name);
+		const copy = await fixVideoHeader(new File(chunks, name, { type: 'video/mp4' }), name);
+		// a copy that misses the end (often where the label is shown) must never pass for the video
+		if ((await videoSeconds(copy)) < dur * 0.9) throw new Error(PART_WAY);
+		return copy;
 	} finally {
 		cancelAnimationFrame(raf);
 		document.removeEventListener('visibilitychange', onVis);
 		video.onpause = video.onplay = video.onended = video.onerror = null;
 		if (rec && rec.state !== 'inactive') {
-			rec.ondataavailable = null; // stopped part-way: let go of the encoder
+			rec.ondataavailable = rec.onerror = null; // stopped part-way: let go of the encoder
 			rec.stop();
 		}
 		video.pause();

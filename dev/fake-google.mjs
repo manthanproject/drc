@@ -3,7 +3,7 @@
 // Resumable uploads are pointed at the mock server (dev/mock-supabase.mjs, /fake-upload/…), which answers like Drive.
 const real = globalThis.fetch;
 // FAKE_REFUND_SHEET=path.json: rows of the "Dropy Refund" tab for the one-time import ([[{text, bg}]])
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 if (process.env.FAKE_REFUND_SHEET) globalThis.__drcRefundSheet = JSON.parse(readFileSync(process.env.FAKE_REFUND_SHEET, 'utf8'));
 // FAKE_RETURN_SHEET=path.json: the "Return Orders" tab ([[cell, …], …], header first) for Sheet ↔ DRC; writes go back to the file
 if (process.env.FAKE_RETURN_SHEET) {
@@ -48,7 +48,13 @@ if (process.env.FAKE_RETURN_SHEET) {
 		}
 	} };
 }
-const files = new Map(); // id → {name, parent, mimeType}
+// FAKE_DROPPY=path.json: rows of DROPPY-Log, header first (packing videos and photos by AWB)
+if (process.env.FAKE_DROPPY) globalThis.__drcDroppyFake = { spreadsheets: { values: { get: async () => ({ data: { values: JSON.parse(readFileSync(process.env.FAKE_DROPPY, 'utf8')) } }) } } };
+// FAKE_DRIVE_DIR: file contents by Drive id (servers.mjs puts uploads there too). Read in pieces, like Drive does.
+const DIR = process.env.FAKE_DRIVE_DIR;
+const content = (id) => (DIR && /^[\w-]+$/.test(id) && existsSync(`${DIR}/${id}`) ? readFileSync(`${DIR}/${id}`) : null);
+const kindOfFile = (b) => (b.subarray(4, 8).toString('latin1') === 'ftyp' ? 'video/mp4' : 'image/jpeg');
+const files = new Map(); // id → {name, parent, mimeType, properties}
 let n = 0;
 let tokens = 0;
 const json = (body, init = {}) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', ...(init.headers ?? {}) } });
@@ -88,7 +94,7 @@ globalThis.fetch = async (input, init = {}) => {
 	if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
 		const meta = JSON.parse(String(init.body ?? '{}'));
 		driveLog.push({ op: 'upload-session', name: meta.name, parent: meta.parents?.[0] });
-		files.set(`fakeUp${String(n + 1).padStart(8, '0')}x`, { name: meta.name, parent: meta.parents?.[0], mimeType: meta.mimeType }); // id the mock upload will return
+		files.set(`fakeUp${String(n + 1).padStart(8, '0')}x`, { name: meta.name, parent: meta.parents?.[0], mimeType: meta.mimeType, properties: meta.properties, at: Date.now() }); // id the mock upload will return
 		const q = new URLSearchParams({ name: meta.name, parent: meta.parents?.[0] ?? '' });
 		return new Response('', { status: 200, headers: { location: `http://127.0.0.1:54321/fake-upload/${++n}?${q}` } });
 	}
@@ -105,8 +111,24 @@ globalThis.fetch = async (input, init = {}) => {
 			files.delete(id);
 			return json({ id });
 		}
+		const one = u.pathname.match(/\/drive\/v3\/files\/([^/]+)$/);
+		if (one && (init.method ?? 'GET') === 'GET') {
+			const id = decodeURIComponent(one[1]);
+			const b = content(id);
+			if (!b) return new Response('{"error":{"code":404}}', { status: 404 });
+			if (u.searchParams.get('alt') !== 'media') return json({ id, name: files.get(id)?.name ?? id, size: String(b.length), mimeType: kindOfFile(b) });
+			const m = String(new Headers(init.headers ?? {}).get('range') ?? '').match(/bytes=(\d+)-(\d+)/);
+			if (!m) return new Response(b, { status: 200, headers: { 'content-length': String(b.length) } });
+			const from = Number(m[1]), to = Math.min(Number(m[2]), b.length - 1);
+			driveLog.push({ op: 'piece', id, from, to });
+			if (from >= b.length) return new Response('', { status: 416 });
+			return new Response(b.subarray(from, to + 1), { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${b.length}` } });
+		}
 		if ((init.method ?? 'GET') === 'GET') {
 			const q = u.searchParams.get('q') ?? '';
+			const prop = q.match(/properties has \{ key='([^']+)' and value='([^']+)' \}/);
+			if (prop) return json({ files: [...files].filter(([id, f]) => f.properties?.[prop[1]] === prop[2] && content(id)).sort((a, b) => b[1].at - a[1].at)
+				.map(([id, f]) => ({ id, name: f.name, size: String(content(id).length), mimeType: 'video/mp4', properties: f.properties })) });
 			const name = q.match(/name = '((?:[^'\\]|\\.)*)'/)?.[1]?.replace(/\\(.)/g, '$1');
 			const parent = q.match(/'([^']+)' in parents/)?.[1];
 			if (name === undefined) return json({ files: [...files].filter(([, f]) => f.parent === parent).map(([id, f]) => ({ id, name: f.name, mimeType: f.mimeType })) });

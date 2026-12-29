@@ -1,10 +1,11 @@
-import { error } from '@sveltejs/kit';
+import { error, isHttpError } from '@sveltejs/kit';
 import { db } from './supabase.ts';
 import { fail, UUID, applyArrived } from './actions.ts';
 import { claimFolder, startUpload, shareAnyoneReader, ensureShortcut, trashUnused, DriveError } from './drive.ts';
 import { allRtos } from './rto-data.ts';
 import { findPacking } from './droppy.ts';
-import { reasonOf, isMediaKind, isDummyItem, mediaFileName, extOf, claimRemarks, shiprocketRemarks, driveFileUrl, driveFolderUrl, orderFilePrefix, mdndRemarks, bulkSameMinute } from '#lib/claims.ts';
+import { okFileSig } from './file-sig.ts';
+import { reasonOf, isMediaKind, isDummyItem, mediaFileName, extOf, claimRemarks, shiprocketRemarks, driveFileUrl, driveFolderUrl, orderFilePrefix, mdndRemarks, shiprocketMdndRemarks, bulkSameMinute } from '#lib/claims.ts';
 
 const ID = /^[\w-]{1,64}$/; // rto_items ids (uuid in the database)
 const DRIVE_ID = /^[\w-]{10,200}$/;
@@ -47,7 +48,7 @@ function driveFail(e: unknown): never {
 export async function mediaSession(rtoId: string, raw: unknown, origin: string) {
 	const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
 	const kind = b.kind;
-	if (!isMediaKind(kind) && kind !== 'extra') error(400, 'Unknown media type');
+	if (kind !== 'small_copy' && !isMediaKind(kind) && kind !== 'extra') error(400, 'Unknown media type');
 	const mime = String(b.mimeType ?? '').slice(0, 100);
 	if (!/^(video|image)\/[\w.+-]+/.test(mime)) error(400, 'Only photos and videos');
 	const size = Number(b.size);
@@ -55,12 +56,21 @@ export async function mediaSession(rtoId: string, raw: unknown, origin: string) 
 	const r = await loadRto(rtoId);
 	try {
 		const folder = await claimFolder(r.order_no!, r.forward_awb!);
-		// the small copy says so in its name: it is the one to attach in Shiprocket's form
-		const small = kind === 'unboxing_video' && /_shiprocket\./.test(String(b.name ?? '')) ? '_shiprocket' : '';
+		if (kind === 'small_copy') {
+			// made on the claim card from a video DRC listed itself; the notes on the file say which one (drive.ts, smallCopies)
+			const of = String(b.of ?? '');
+			if (!DRIVE_ID.test(of) || !(await okFileSig(of, String(b.sig ?? '')))) error(400, 'Unknown video');
+			const name = mediaFileName(r.order_no!, `${b.what === 'packing' ? 'packing' : 'unboxing'}_small`, 'mp4', Date.now());
+			const uploadUrl = await startUpload(folder.id, name, mime, size, origin, { drc_small: r.id, drc_of: of, drc_awb: b.awb === 'yes' || b.awb === 'no' ? b.awb : '' });
+			return { uploadUrl, folderId: folder.id, folderUrl: folder.url, name };
+		}
+		// the small copy says so in its name: it is the one to attach in the courier's form
+		const small = kind === 'unboxing_video' && /_small\./.test(String(b.name ?? '')) ? `_${r.courier}` : '';
 		const name = mediaFileName(r.order_no!, kind + small, extOf(String(b.name ?? ''), mime), Date.now());
 		const uploadUrl = await startUpload(folder.id, name, mime, size, origin);
 		return { uploadUrl, folderId: folder.id, folderUrl: folder.url, name };
 	} catch (e) {
+		if (isHttpError(e)) throw e;
 		driveFail(e);
 	}
 }
@@ -170,7 +180,8 @@ export async function createMdndDraft(rtoId: string) {
 		console.error('packing lookup skipped', err);
 	}
 	const bulk = bulkSameMinute(r, await allRtos());
-	const description = mdndRemarks({ ...r, packing, bulk });
+	// Shiprocket's box keeps 255 characters: a long text loses its end, and with it the video link
+	const description = (r.courier === 'shiprocket' ? shiprocketMdndRemarks : mdndRemarks)({ ...r, packing, bulk });
 	const { data, error: e } = await db().rpc('create_mdnd_claim', { p_rto: r.id, p_args: { description } });
 	if (e) fail(e.message);
 	return { ...(data as { event_id: number; claim_id: string; from: string; to: string }), bulk: bulk?.count ?? 0, packing: !!packing };

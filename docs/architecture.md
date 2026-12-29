@@ -11,7 +11,7 @@ SvelteKit 3 (Svelte 5 runes) on Vercel, Supabase Postgres, Google Drive for medi
 | `/scan` | camera or USB scanner, status, reason, today's scans | `scan.ts`, `reason.ts`, `arrived.ts` |
 | `/rto/[id]`, `/rto/[id]/claim` | one parcel: history, actions, claim with video and photos | `claims.ts`, `collage.ts`, `barcode.ts` + `awb-check.ts` (is the AWB readable), `video-fix.ts`, `video-rate.ts` |
 | `/rtos`, `/returns`, `/stock` | all RTOs, customer returns, Ready Stock | `returns.ts`, `stock.ts` |
-| `/claims` | disputes to raise, most urgent first | `queue.ts`, `tickets.ts` |
+| `/claims` | disputes to raise, most urgent first; the claim card with remarks and files | `queue.ts`, `tickets.ts`, `claims.ts`, `claim-files.ts` (do they fit the courier's form) |
 | `/tickets` | every courier ticket, its mails, drafts, follow-ups | `ticket-desk.ts`, `ticket-mail.ts`, `followups.ts`, `reply-drafts.ts` |
 | `/money`, `/refunds` | passbook upload, credit notes; refund decisions | `money.ts`, `refunds.ts` |
 | `/sheet` | Return Orders tab ↔ DRC differences | `sheet-sync.ts` |
@@ -53,7 +53,9 @@ Last results: `settings` keys `*_last_sync`. "Sync failed" in the header reads `
 5. Functions JD can run by hand: `draftsNow()` (drafts now), `setup()` (trigger and permissions), `backfill()` (old mails).
 
 ## Media
-The phone gets an upload link from `/api/rto/[id]/media-session` (Drive token from the **DRC Uploader** Apps Script) and sends the file straight to Drive. Vercel never carries it.
+The phone gets an upload link from `/api/rto/[id]/media-session` (Drive token from the **DRC Uploader** Apps Script) and sends the file straight to Drive. Vercel never carries an upload.
+
+For the courier's form the claim card needs the files back: `/api/rto/[id]/packing?files=1` lists them (DRC's own media rows, plus the packing video from DROPPY-Log) and `/api/file/[id]?s=…&from=…` hands out one piece of 4 MB. `s` is DRC's proof that it listed this file itself (`server/file-sig.ts`), so a login alone opens nothing else in the Drive account. The browser puts the pieces together (`drive-files.ts`), makes the small copy (`video-fix.ts`, size in `copyShape`), looks for the AWB in it (`video-awb.ts`) and uploads it to the claim folder. Drive `properties` on the copy (`drc_small`, `drc_of`, `drc_awb`) say which parcel and which video it belongs to; there is no table for it.
 
 ## Tests
 | Command | Covers |

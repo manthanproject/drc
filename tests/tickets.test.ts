@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTickets, ticketText, ticketSub, ticketPill, cleanTicketRef, placeText, type TicketRto } from '../src/lib/tickets.ts';
+import { isPendingRef } from '../src/lib/claims.ts';
+import { buildTickets, ticketText, ticketSub, ticketPill, cleanTicketRef, pendingRef, placeText, type TicketRto } from '../src/lib/tickets.ts';
 import { DEFAULT_RULES, needsAction, rowFor, actionGroup, actionWhat, type Claim } from '../src/lib/dashboard.ts';
 import { buildQueue } from '../src/lib/queue.ts';
 import { describe as say } from '../src/lib/history.ts';
@@ -151,4 +152,12 @@ test('history wording for tickets', () => {
 		'Courier ticket #106373 raised: lost or stuck (3 parcels on this ticket)');
 	assert.equal(say(ev({ action: 'ticket_raised', args: { ticket_ref: '#1', reason: 'mdnd', parcels: 1 }, undone: true })).text,
 		'Courier ticket #1 raised: not received (undone)');
+});
+
+test('no ticket number yet: a stand-in that says so, and is recognised later', () => {
+	assert.equal(pendingRef([{ label: '#9001' }]), '9001 pending');
+	assert.equal(pendingRef([{ label: '#9001N' }, { label: '#9002' }, { label: 'Offline 9005' }]), '9001N +2 pending');
+	assert.ok(pendingRef([{ label: `#${'x'.repeat(60)}` }]).length <= 40);
+	for (const ref of ['9001 pending', '9001N +2 pending', ' 9001 Pending ']) assert.equal(isPendingRef(ref), true, ref);
+	for (const ref of ['#900001', '', null, 'pending', 'depending']) assert.equal(isPendingRef(ref), false, String(ref));
 });

@@ -53,3 +53,11 @@ insert into ticket_mail (gmail_id, thread_id, courier, ticket_no, direction, sen
  ('g6-in','t6','shiprocket','90000006','in','support@shiprocket.com','DISPUTE - AWB 100000000000006', now()-interval '3.5 days','We have reviewed the unboxing video; however, the AWB number is not clearly visible in the video. Kindly share clear images.','needs_reply','[]'),
  ('g6-out','t6','shiprocket','90000006','out','Dropy','Re: DISPUTE - AWB 100000000000006', now()-interval '2.6 days','Hi Team, photos: https://drive.google.com/file/d/COL9006/view','ours','[]'),
  ('g6-in2','t6','shiprocket','90000006','in','support@shiprocket.com','DISPUTE - AWB 100000000000006', now()-interval '6 hours','Upon reviewing the shared image, we noticed that the AWB number of the RTO shipment is still not clearly visible. We request you to kindly reshare a clear image.','needs_reply','[]');
+-- 9011: a Velocity wrong-product draft with a 56 MB packing video (files.mjs): the claim files, their sizes and a small copy
+insert into rtos (id, courier, carrier_name, forward_awb, order_no, order_name, order_value, stage, payment_mode, courier_status, rto_delivered_at, scanned_at, last_movement_at) values
+ ('00000000-0000-0000-0000-0000000000b1','velocity','DTDC','7D100000011','9011','#Dropy-9011',1499,'claim','cod','rto_delivered', now()-interval '5 hours', now()-interval '3 hours', now()-interval '5 hours');
+insert into claims (id, rto_id, courier, channel, reason, status, claimed_amount, description) values
+ ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000b1','velocity','panel_dispute','wrong_product','draft',1499,'RTO for order #Dropy-9011: a different product inside.');
+insert into rto_media (rto_id, kind, drive_file_id, mime_type, size_bytes, uploaded_at) values
+ ('00000000-0000-0000-0000-0000000000b1','unboxing_video','UNBOXVIDEO9011','video/mp4',8300000,now()-interval '3 hours'),
+ ('00000000-0000-0000-0000-0000000000b1','collage','COLLAGE9011',null,null,now()-interval '3 hours');

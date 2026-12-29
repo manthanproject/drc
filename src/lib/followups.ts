@@ -1,6 +1,6 @@
 // Phase 5 follow-ups: where each raised claim stands, when to chase it, and the text to paste. Pure, tested.
 import { num, dateShort, latestDispute, disputeStatus, type Rto, type Rules } from './dashboard.ts';
-import { velocityDisputeType, dateLong, dateTimeLong, carrierShort } from './claims.ts';
+import { velocityDisputeType, dateLong, dateTimeLong, carrierShort, isPendingRef } from './claims.ts';
 
 export interface FollowClaim {
 	id: string;
@@ -48,8 +48,8 @@ export const SHIPROCKET_SUPPORT_EMAIL = 'support@shiprocket.com';
 /** Velocity's ticket inbox: an email here opens a support ticket (the reply carries its [#ticket no.]). */
 export const VELOCITY_SUPPORT_EMAIL = 'support.shipping@velocity.in';
 const isShiprocket = (c: Pick<FollowClaim, 'courier'>) => c.courier === 'shiprocket';
-/** The claim has a courier ticket to reply on: a Velocity support ticket, or any Shiprocket ticket no. */
-export const onTicket = (c: Pick<FollowClaim, 'channel' | 'courier' | 'ticket_ref'>) => !!c.ticket_ref && (isTicket(c) || isShiprocket(c));
+/** The claim has a courier ticket to reply on: a Velocity support ticket, or any Shiprocket ticket no. Not while its number is missing. */
+export const onTicket = (c: Pick<FollowClaim, 'channel' | 'courier' | 'ticket_ref'>) => !!c.ticket_ref && !isPendingRef(c.ticket_ref) && (isTicket(c) || isShiprocket(c));
 const replyWhere = (c: Pick<FollowClaim, 'courier' | 'ticket_ref'>) => `Reply on ${isShiprocket(c) ? 'Shiprocket ' : ''}ticket ${c.ticket_ref}`;
 /** Where a brand-new request goes, per courier. */
 export const NEW_VELOCITY = 'New Velocity support ticket';
@@ -197,6 +197,22 @@ export function followText(c: FollowClaim, r: TextRto, state: FollowKind, packin
 				`Following up on this ticket${raised ? `, raised on ${raised}` : ''}. We have not had an update yet.`,
 				'',
 				'Please update us on every AWB in this ticket within 24 hours.',
+				...SIGN
+			].join('\n')
+		};
+	}
+	if (isPendingRef(c.ticket_ref)) {
+		return {
+			where: newWhere(c),
+			subject: `Ticket number not received: AWB ${r.forward_awb ?? '—'} | ${orderName(r)}`,
+			body: [
+				'Hi Team,',
+				'',
+				`We raised a support ticket for the RTO below${raised ? ` on ${raised}` : ''}, but its ticket number has not reached us.`,
+				'',
+				...facts(c, r),
+				'',
+				'Please share the ticket number and an update within 24 hours.',
 				...SIGN
 			].join('\n')
 		};

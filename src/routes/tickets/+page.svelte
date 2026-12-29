@@ -7,7 +7,7 @@
 	import { NOT_RECEIVED, LIVE, arrivedTicketText } from '#lib/stale-claim.ts';
 	import NewTicketSheet from '#lib/components/NewTicketSheet.svelte';
 	import { ticketStateLabel, parcelStatus, followUpText, hasLive, type TicketSummary, type DeskCourier } from '#lib/ticket-desk.ts';
-	import { claimReasonLabel } from '#lib/claims.ts';
+	import { claimReasonLabel, isPendingRef } from '#lib/claims.ts';
 	import { KIND_LABEL, gmailLink, type MailRow } from '#lib/ticket-mail.ts';
 	import { whenShort } from '#lib/tat.ts';
 	import { inr, dateShort } from '#lib/dashboard.ts';
@@ -19,7 +19,7 @@
 	type Filter = 'drafts' | 'open' | 'credit' | 'closed' | 'all';
 	let filter = $state<Filter>('open');
 	let openKey = $state<string | null>(null);
-	let sheet = $state<{ prefill: string; ref: string; courier: DeskCourier; n: number } | null>(null);
+	let sheet = $state<{ prefill: string; ref: string; courier: DeskCourier; n: number; numberOnly?: boolean } | null>(null);
 	let undo = $state<{ text: string; eventId: number } | null>(null);
 	let busy = $state(false);
 	let err = $state('');
@@ -64,6 +64,12 @@
 		sheet = { prefill, ref: t?.ref ?? '', courier: t?.courier ?? courier, n: sheetN };
 		err = '';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	/** The ticket was raised without a number ('9001 pending'): the courier has sent it now. */
+	function addNumber(t: TicketSummary) {
+		openSheet(t.parcels.filter((p) => p.open).map((p) => p.awb).join('\n'), null, t.courier);
+		sheet!.numberOnly = true;
 	}
 
 	async function saved(r: { event_id: number | null; n: number; new: number; raised: number; moved: number; same: number; ticket_ref: string }) {
@@ -214,7 +220,7 @@
 
 		{#if sheet}
 			{#key sheet.n}
-				<NewTicketSheet prefill={sheet.prefill} ticketRef={sheet.ref} courier={sheet.courier} onsaved={saved} oncancel={() => (sheet = null)} />
+				<NewTicketSheet prefill={sheet.prefill} ticketRef={sheet.ref} courier={sheet.courier} numberOnly={sheet.numberOnly} onsaved={saved} oncancel={() => (sheet = null)} />
 			{/key}
 		{/if}
 		{#if undo}<div class="undo">{#key undo.eventId}<UndoBar text={undo.text} eventId={undo.eventId} ondone={undoDone} />{/key}</div>{/if}
@@ -358,7 +364,8 @@
 									<button class="b2" onclick={() => copyFollow(t)}>{copiedKey === t.key ? 'Copied' : 'Copy follow-up'}</button>
 									<button class="b2" onclick={() => follow(t)} disabled={busy}>Log follow-up</button>
 								{/if}
-								<button class="b2" onclick={() => openSheet('', t)}>Add parcels</button>
+								{#if isPendingRef(t.ref)}<button class="b2 solid" onclick={() => addNumber(t)}>Add the ticket no.</button>
+								{:else}<button class="b2" onclick={() => openSheet('', t)}>Add parcels</button>{/if}
 								{#if t.url}<a class="b2" href={t.url} target="_blank" rel="noopener">Open in Velocity ↗</a>{/if}
 								{#if hasLive(t)}<button class="b2 danger" onclick={() => { closing = closing === t.key ? null : t.key; closeNote = ''; }}>Close ticket</button>{/if}
 							</div>

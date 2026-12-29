@@ -10,7 +10,9 @@
 	import ArrivedClaim from '#lib/components/ArrivedClaim.svelte';
 	import UndoBar from '#lib/components/UndoBar.svelte';
 	import { staleClaim } from '#lib/stale-claim.ts';
-	import { REASONS, EVIDENCE, COLLAGE_SHOTS, velocityDisputeType, reasonOf, claimReasonLabel, claimStatus, SHIPROCKET_VIDEO_MAX, SHIPROCKET_VIDEO_BPS, shiprocketVideoOk, type ReasonKey } from '#lib/claims.ts';
+	import { REASONS, EVIDENCE, COLLAGE_SHOTS, velocityDisputeType, reasonOf, claimReasonLabel, claimStatus, CLAIM_VIDEO_MAX, CLAIM_VIDEO_BPS, claimVideoOk, type ReasonKey } from '#lib/claims.ts';
+	import { putToDrive } from '#lib/drive-files.ts';
+	import { COURIER_NAME } from '#lib/tickets.ts';
 	import { claimReturn, withUndo, undoFromUrl } from '#lib/scan.ts';
 	import { asinOf } from '#lib/products.ts';
 	import { inr, num, orderLabel, paymentBreakdown } from '#lib/dashboard.ts';
@@ -46,11 +48,11 @@
 	type Kind = (typeof EVIDENCE)[number]['kind'] | 'label';
 	let media = $state<Record<Kind, Up>>({ unboxing_video: idle(), collage: idle(), label: idle() });
 	let recorder = $state(false);
-	const sr = $derived(r.courier === 'shiprocket'); // Shiprocket's form takes videos up to about 10 MB
-	let lastVideo = $state<File | null>(null); // the video just uploaded, for "Make Shiprocket copy"
+	const courierName = $derived(COURIER_NAME[r.courier ?? ''] ?? 'the courier');
+	let lastVideo = $state<File | null>(null); // the video just uploaded, for "Make small copy"
 	let fixer = $state(false);
-	// Shiprocket parcels: a video that is too big gets a small copy by itself. The claim uses the copy; the full-size video
-	// stays in the folder next to it (kind 'extra').
+	// A video that is too big for the courier's form gets a small copy by itself (Shiprocket about 10 MB per video, Velocity
+	// 20 MB for all files). The claim uses the copy; the full-size video stays in the folder next to it (kind 'extra').
 	let copying = $state<{ pct: number; again: boolean } | null>(null);
 	let copyErr = $state('');
 	let fullVideo = $state<{ id: string; mime?: string; size?: number } | null>(null);
@@ -106,31 +108,12 @@
 		}
 	});
 	beforeNavigate((nav) => {
-		if ((uploading || copying) && !saving && !confirm(copying ? 'The small copy for Shiprocket is not ready yet. Leave anyway?' : 'A file is still uploading. Leave anyway?')) nav.cancel();
+		if ((uploading || copying) && !saving && !confirm(copying ? 'The small copy is not ready yet. Leave anyway?' : 'A file is still uploading. Leave anyway?')) nav.cancel();
 		else copyAbort?.abort();
 	});
 
 	function toggle(id: string) {
 		ticked = ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id];
-	}
-
-	function put(url: string, f: Blob, type: string, onpct: (p: number) => void): Promise<any> {
-		return new Promise((resolve, reject) => {
-			const x = new XMLHttpRequest();
-			x.open('PUT', url);
-			x.setRequestHeader('content-type', type);
-			x.upload.onprogress = (e) => e.lengthComputable && onpct(Math.round((e.loaded / e.total) * 100));
-			x.onload = () => {
-				if (x.status >= 300) return reject(new Error(`Drive said ${x.status}, try again.`));
-				try {
-					resolve(JSON.parse(x.responseText));
-				} catch {
-					reject(new Error('Drive answer unreadable, try again.'));
-				}
-			};
-			x.onerror = () => reject(new Error('Upload stopped (network), try again.'));
-			x.send(f);
-		});
 	}
 
 	/** A new unboxing video: recorded, from the camera app or from the gallery. */
@@ -143,15 +126,15 @@
 		file = await muteVideo(await fixVideoHeader(file));
 		lastVideo = file;
 		const sent = upload('unboxing_video', file);
-		if (!sr || shiprocketVideoOk(file.type || 'video/mp4', file.size)) return;
+		if (claimVideoOk(file.type || 'video/mp4', file.size)) return;
 		const abort = (copyAbort = new AbortController());
 		copying = { pct: 0, again: false };
 		try {
-			const copy = await smallCopy(file, SHIPROCKET_VIDEO_MAX, 'unboxing_shiprocket.mp4', (p) => {
+			const copy = await smallCopy(file, CLAIM_VIDEO_MAX, 'unboxing_small.mp4', (p) => {
 				if (copyAbort !== abort || !copying) return;
 				const pct = Math.round(p * 100);
 				if (pct !== copying.pct) copying = { pct, again: copying.again || pct < copying.pct };
-			}, abort.signal);
+			}, abort.signal, false);
 			await sent;
 			if (copyAbort === abort) await useCopy(copy);
 		} catch (e) {
@@ -171,7 +154,7 @@
 		lastVideo = f;
 		await upload('unboxing_video', f);
 		if (media.unboxing_video.state === 'error' && fullVideo) {
-			// the copy didn't reach Drive: the claim keeps the full-size video, and "Make Shiprocket copy" can try again
+			// the copy didn't reach Drive: the claim keeps the full-size video, and "Make small copy" can try again
 			copyErr = `The small copy did not upload. ${media.unboxing_video.err ?? ''}`.trim();
 			media.unboxing_video = { state: 'done', pct: 100, ...fullVideo };
 			fullVideo = null;
@@ -196,7 +179,7 @@
 				if (!s.ok) throw new Error(b?.message ?? `Server said ${s.status}, try again.`);
 				return b;
 			}));
-			const res = await put(sess.uploadUrl, file, type, (p) => (media[kind].pct = p));
+			const res = await putToDrive(sess.uploadUrl, file, type, (p) => (media[kind].pct = p));
 			media[kind] = { ...media[kind], state: 'done', pct: 100, id: res.id, mime: res.mimeType ?? type, size: Number(res.size ?? file.size) };
 		} catch (e) {
 			media[kind] = { ...media[kind], state: 'error', err: e instanceof Error ? e.message : 'Upload failed, try again.' };
@@ -335,15 +318,15 @@
 								<span class="evtxt">
 									<b>{e.label}</b>
 									{#if m.state === 'uploading'}<span class="bar"><span style="transform: scaleX({m.pct / 100})"></span></span><small class="muted">Uploading {m.pct}%</small>
-									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}{e.video && sr && shiprocketVideoOk(m.mime, m.size) ? ' · Ready for Shiprocket ✓' : ''}{!e.video && media.label.state === 'done' ? ' · label photo full size ✓' : ''}</small>
+									{:else if m.state === 'done'}<small class="okt">Saved to Drive{m.size ? ` · ${sizeText(m.size)}` : ''}{e.video && claimVideoOk(m.mime, m.size) ? ` · Ready for ${courierName} ✓` : ''}{!e.video && media.label.state === 'done' ? ' · label photo full size ✓' : ''}</small>
 										{#if !e.video && media.label.state === 'uploading'}<small class="muted">Label photo (full size) uploading {media.label.pct}%</small>{/if}
 										{#if !e.video && media.label.state === 'error'}<small class="bad">Label photo (full size) did not upload. The claim still saves without it.</small>{/if}
 										{#if e.video && fullVideo}<small class="muted">Full-size video ({sizeText(fullVideo.size)}) kept in the folder too</small>{/if}
-										{#if e.video && sr && !copying && !shiprocketVideoOk(m.mime, m.size)}<small class="bad">{copyErr || 'Too big for Shiprocket (takes up to about 10 MB)'}</small>{/if}
+										{#if e.video && !copying && !claimVideoOk(m.mime, m.size)}<small class="bad">{copyErr || `Too big for ${courierName}'s form`}</small>{/if}
 									{:else if m.state === 'error'}<small class="bad">{m.err}</small>{/if}
 									{#if e.video && copying}
 										<span class="bar"><span style="transform: scaleX({copying.pct / 100})"></span></span>
-										<small role="status">{copying.again ? 'Came out too big, trying smaller' : 'Making a small copy for Shiprocket'} · {copying.pct}%</small>
+										<small role="status">{copying.again ? 'Came out too big, trying smaller' : `Making a small copy for ${courierName}`} · {copying.pct}%</small>
 										<small class="muted">Takes as long as the video. Keep DRC open on the screen.</small>
 									{/if}
 								</span>
@@ -365,7 +348,7 @@
 								<div class="alt">
 									{#if e.video}
 										{#if copying}<button type="button" class="fixb" onclick={() => copyAbort?.abort()}>Stop</button>
-										{:else if sr && m.state === 'done' && !shiprocketVideoOk(m.mime, m.size)}<button type="button" class="fixb" onclick={() => (fixer = true)}>Make Shiprocket copy</button>{/if}
+										{:else if m.state === 'done' && !claimVideoOk(m.mime, m.size)}<button type="button" class="fixb" onclick={() => (fixer = true)}>Make small copy</button>{/if}
 										<button type="button" class="link" onclick={() => inputs.video?.click()}>Camera app</button>
 										<button type="button" class="link" onclick={() => inputs.videoFile?.click()}>Choose file</button>
 									{:else}
@@ -413,8 +396,8 @@
 
 {#if recorder}
 	<VideoRecorder
-		limitBytes={sr ? SHIPROCKET_VIDEO_MAX : null}
-		bitrate={sr ? SHIPROCKET_VIDEO_BPS : undefined}
+		limitBytes={CLAIM_VIDEO_MAX}
+		bitrate={CLAIM_VIDEO_BPS}
 		onclose={() => (recorder = false)}
 		onfile={(f) => {
 			recorder = false;
@@ -424,7 +407,7 @@
 {/if}
 
 {#if fixer}
-	<div class="fixsheet" role="dialog" aria-modal="true" aria-label="Make a Shiprocket copy">
+	<div class="fixsheet" role="dialog" aria-modal="true" aria-label="Make a small copy">
 		<div class="fixin">
 			<VideoFixer
 				file={lastVideo}

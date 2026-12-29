@@ -6,7 +6,7 @@
 
 	// In-app unboxing recorder: back camera at 720p, ~2 Mbps (≈12 MB for 40 s instead of ~42 MB from the camera app).
 	// No sound: the microphone is never opened, so the phone doesn't ask for it either (24 Dec 2026).
-	// limitBytes: Shiprocket parcels (its form takes about 10 MB): live size, lower bitrate, and less asked for on phones that
+	// limitBytes: what the courier's form takes (since 29 Dec for Velocity too): live size, lower bitrate, and less asked for on phones that
 	// record heavier than they are told (video-rate.ts). Still too big: the claim page makes a small copy by itself.
 	let { onfile, onclose, limitBytes = null, bitrate = 2_000_000 }: { onfile: (f: File) => void; onclose: () => void; limitBytes?: number | null; bitrate?: number } = $props();
 
@@ -144,15 +144,15 @@
 	<video bind:this={video} muted playsinline></video>
 	<div class="top">
 		<button class="x" onclick={cancel}>Cancel</button>
-		{#if phase === 'recording'}<span class="live" class:near class:over><span class="dot"></span>{mmss(secs)}{limitBytes ? ` · ${(size / 1048576).toFixed(1)} MB` : ''}</span>{:else}<span class="hint">720p{limitBytes ? ' · Shiprocket: keep it under about 1 min' : ''}</span>{/if}
+		{#if phase === 'recording'}<span class="live" class:near class:over><span class="dot"></span>{mmss(secs)}{limitBytes ? ` · ${(size / 1048576).toFixed(1)} MB` : ''}</span>{:else}<span class="hint">720p{limitBytes ? ' · keep it under about 1 min' : ''}</span>{/if}
 	</div>
 	{#if phase === 'error'}
 		<div class="errbox">{errText}<button class="x" onclick={cancel}>Close</button></div>
 	{:else}
 		<div class="tip" class:near class:over role={torch.note || near ? 'status' : undefined}>
 			{#if torch.note}{torch.note}
-			{:else if over}Big for Shiprocket. Don't cut it short: DRC makes a small copy after.
-			{:else if near}Nearly at Shiprocket's size limit. Finish when you have shown everything.
+			{:else if over}Big for the courier's form. Don't cut it short: DRC makes a small copy after.
+			{:else if near}Nearly at the size limit. Finish when you have shown everything.
 			{:else}{phase === 'recording' ? 'Show every side, the label, then open it and show each item.' : 'Start with the sealed box: all sides and the label.'}{/if}
 		</div>
 		<div class="bottom">

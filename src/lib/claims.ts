@@ -53,14 +53,15 @@ export function shiprocketDeadline(rtoDeliveredAt: string | null | undefined): s
 }
 export const SHIPROCKET_APP = 'https://app.shiprocket.in/';
 
-/** Shiprocket's claim form says "max 25 MB" but rejects videos over about 10 MB (tested 19 Dec 2026: 8.7 MB went
- *  through, 11.9 / 14.4 / 15.4 / 19.9 MB failed). DRC keeps Shiprocket videos under 9 MB. */
-export const SHIPROCKET_VIDEO_MAX = 9 * 1024 * 1024;
-/** Video bitrate DRC records Shiprocket parcels at: about 1 minute fits under the limit, labels stay readable. */
-export const SHIPROCKET_VIDEO_BPS = 1_100_000;
-/** Can this saved video go straight into Shiprocket's claim form? */
-export const shiprocketVideoOk = (mime: string | null | undefined, size: number | null | undefined) =>
-	!!size && size <= SHIPROCKET_VIDEO_MAX && /mp4|quicktime/.test(String(mime ?? ''));
+/** Claim videos stay under 9 MB, for both couriers. Shiprocket's form says "max 25 MB" but rejects videos over about 10 MB
+ *  (tested 19 Dec 2026: 8.7 MB went through, 11.9 / 14.4 / 15.4 / 19.9 MB failed). Velocity's takes 20 MB for all files
+ *  together (seen 28 Dec 2026), and the packing video has to fit next to this one (claim-files.ts). */
+export const CLAIM_VIDEO_MAX = 9 * 1024 * 1024;
+/** Video bitrate DRC records at: about 1 minute fits under the limit, labels stay readable. */
+export const CLAIM_VIDEO_BPS = 1_100_000;
+/** Can this saved video go straight into the courier's claim form? */
+export const claimVideoOk = (mime: string | null | undefined, size: number | null | undefined) =>
+	!!size && size <= CLAIM_VIDEO_MAX && /mp4|quicktime/.test(String(mime ?? ''));
 
 const REASON_LABEL: Record<string, string> = {
 	mdnd: 'MDND',
@@ -156,6 +157,8 @@ export function dateLong(iso: string | null | undefined): string {
 }
 
 const inrFmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+/** '3379' → '#Dropy-3379'; other shops' order names stay as they are. */
+const orderTag = (no: string | null) => (/^\d+[a-z]?(-\d+)*$/i.test(String(no ?? '')) ? `#Dropy-${no}` : String(no ?? ''));
 
 export interface RemarksInput {
 	order_no: string | null;
@@ -185,7 +188,7 @@ export function lateArrival(x: Pick<RemarksInput, 'rto_delivered_at' | 'received
 /** The remarks to paste into Velocity → Dispute (editable before copying). Never names the company, only "our warehouse". */
 export function claimRemarks(x: RemarksInput): string {
 	const reason = reasonOf(x.reason)!;
-	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = orderTag(x.order_no);
 	const late = lateArrival(x);
 	const fresh = (x.now ?? Date.now()) - Date.parse(x.received_at) <= 48 * 3_600_000;
 	const when = late
@@ -228,8 +231,11 @@ export function placeText(v: string | null | undefined): string | null {
 	return /[a-z]/i.test(s) ? s : null;
 }
 
-/** 'DTDC Standard 250G' → 'DTDC'. */
-export const carrierShort = (name: string | null | undefined) => String(name ?? '').trim().split(/\s+/)[0] || 'the courier';
+/** 'DTDC Standard 250G' → 'DTDC', 'India Post-Business Parcel' → 'India Post'. */
+export const carrierShort = (name: string | null | undefined) => {
+	const s = String(name ?? '').trim();
+	return /^india post\b/i.test(s) ? 'India Post' : s.split(/\s+/)[0] || 'the courier';
+};
 
 export interface BulkRto {
 	id: string;
@@ -270,7 +276,7 @@ export interface MdndInput {
 
 /** MDND remarks for Velocity → Dispute → MDND. Never names the company. */
 export function mdndRemarks(x: MdndInput): string {
-	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = orderTag(x.order_no);
 	const carrier = carrierShort(x.carrier_name);
 	const place = placeText(x.last_event_location);
 	const where = place && /deliver/i.test(x.last_event_text ?? '') ? ` at ${place}` : '';
@@ -289,8 +295,75 @@ export function mdndRemarks(x: MdndInput): string {
 		.join('\n');
 }
 
-/** Shiprocket's "Seller Remarks" box keeps only ~255 characters (seen 21 Oct 2026). */
+/** Shiprocket's "Seller Remarks" box keeps 255 characters and cuts the rest without a word, links too (measured 29 Dec 2026). */
 export const SHIPROCKET_REMARKS_MAX = 255;
+
+/** Parts of a text in reading order. The first always stays; the others go in by worth (1 = first) while they fit. */
+interface Part {
+	text: string;
+	worth: number;
+}
+function packParts(parts: Part[], max: number): string {
+	const keep = new Set<Part>(parts.slice(0, 1));
+	let length = parts[0]?.text.length ?? 0;
+	for (const p of parts.slice(1).sort((a, b) => a.worth - b.worth)) {
+		if (length + 1 + p.text.length > max) continue;
+		keep.add(p);
+		length += 1 + p.text.length;
+	}
+	return parts.filter((p) => keep.has(p)).map((p) => p.text).join(' ');
+}
+
+/** "Not received" for Shiprocket → Raise Dispute → Seller Remarks: at most 255 characters, the packing link whole or not at all. */
+export function shiprocketMdndRemarks(x: MdndInput): string {
+	const place = /deliver/i.test(x.last_event_text ?? '') ? placeText(x.last_event_location) : null;
+	const when = x.rto_delivered_at ? ` ${dateTimeLong(x.rto_delivered_at).replace(/ \d{4} at /, ', ')}` : '';
+	const value = Number(x.order_value);
+	const rest: Part[] = [
+		{ text: `Please share the POD or settle Rs ${inrFmt.format(Number.isFinite(value) ? Math.round(value) : 0)}.`, worth: 1 },
+		...(x.bulk ? [{ text: `${x.bulk.count} of our RTOs were marked delivered in the same minute, none arrived.`, worth: 2 }] : []),
+		...(x.packing ? [{ text: `Packing video: ${x.packing}`, worth: 3 }] : [])
+	];
+	const write = (at: string) =>
+		packParts([{ text: `RTO ${orderTag(x.order_no)} (AWB ${x.forward_awb ?? '-'}) marked delivered${when}${at}, but never reached our warehouse.`, worth: 0 }, ...rest], SHIPROCKET_REMARKS_MAX);
+	// where it was "delivered" is worth more than the link: a shorter place first ('VASHI BRANCH, MUMBAI' → 'VASHI BRANCH'), then no link
+	const tries = place ? [write(` at ${place}`), write(` at ${place.split(',')[0]}`)] : [write('')];
+	return tries.find((t) => rest.every((p) => t.includes(p.text))) ?? tries.find((t) => t.includes(rest[0].text) && t.length <= SHIPROCKET_REMARKS_MAX) ?? write('');
+}
+
+/** DRC's own long phrases and what they become in Shiprocket's box. */
+const SHORTER: [RegExp, string][] = [
+	[/^RTO for order /, 'RTO '],
+	[/\(AWB (\w+), [^)]*\)/, '(AWB $1)'],
+	[/ is marked "Return - Delivered"/, ' marked delivered'],
+	[/ marked delivered on (\d{1,2} [A-Z][a-z]{2}) \d{4} at /, ' marked delivered $1, '],
+	[/ but it has not been received at our warehouse/, ' but never reached our warehouse'],
+	[/[^\n]*? marked (\d+) of our RTOs as delivered in the same minute \([^)]*\), and none of them has reached our warehouse\. This points to a bulk status update, not real deliveries\./, '$1 of our RTOs were marked delivered in the same minute, none arrived.'],
+	[/Pre-dispatch packing video with label:/, 'Packing video:'],
+	[/Unboxing video showing all sides and the label:/, 'Unboxing video:'],
+	[/Please share the POD \([^)]*\) within 48 hours, or treat the shipment as lost and settle the claim for the full order value of (?:₹|Rs )/, 'Please share the POD or settle Rs '],
+	[/(Please share the POD) \([^)]*\)/, '$1']
+];
+
+/**
+ * Any remarks (an old draft, a text typed by hand) cut down to Shiprocket's box. Known phrases get their short form, then
+ * whole sentences go, never a piece of a link. The first sentence stays, then the request, then the second sentence, then links.
+ * A text that fits is left alone.
+ */
+export function fitRemarks(text: string, max = SHIPROCKET_REMARKS_MAX): string {
+	if (text.length <= max) return text;
+	const short = SHORTER.reduce((t, [re, to]) => t.replace(re, to), text).replace(/\s+/g, ' ').trim();
+	if (short.length <= max) return short;
+	// sentences; "Packing video: https://…" is one piece and ends with its link
+	const pieces = short.match(/(?:[^.!?\s:]+:\s*|[^.!?:]*?\S:\s*)?https?:\/\/\S+|(?:(?!https?:\/\/)[^.!?]|[.!?](?!\s|$))+[.!?]*/g) ?? [short];
+	const parts = pieces.map((p) => p.trim()).filter(Boolean).map((t, i): Part => ({ text: t, worth: i === 0 ? 0 : /https?:\/\//.test(t) ? 3 : /^please\b|\bPOD\b/i.test(t) ? 1 : i === 1 ? 2 : 4 }));
+	const first = parts[0];
+	if (first && first.text.length > max) {
+		const plain = first.text.replace(/\s*https?:\/\/\S+/g, '').trim();
+		first.text = plain.length > max ? `${plain.slice(0, max - 1).replace(/\s+\S*$/, '') || plain.slice(0, max - 1)}…` : plain;
+	}
+	return packParts(parts, max);
+}
 
 /**
  * Short remarks for Shiprocket → Raise Dispute → Seller Remarks, always ≤ 255 characters.
@@ -306,7 +379,7 @@ const SR_FINDING: Record<string, string> = {
 	near_expiry: 'a different near-expiry unit inside, not our fresh stock'
 };
 export function shiprocketRemarks(x: RemarksInput): string {
-	const order = /^\d+[a-z]?(-\d+)*$/i.test(String(x.order_no ?? '')) ? `#Dropy-${x.order_no}` : String(x.order_no ?? '');
+	const order = orderTag(x.order_no);
 	const day = dateLong(x.rto_delivered_at ?? x.received_at);
 	const late = lateArrival(x);
 	const finding = SR_FINDING[x.reason] ?? reasonOf(x.reason)!.finding;
@@ -320,3 +393,6 @@ export function shiprocketRemarks(x: RemarksInput): string {
 	const out = head + item + pack;
 	return (out.length + tail.length <= max ? out + tail : out).slice(0, max);
 }
+
+/** A ticket was raised, but the courier has not sent its number yet: DRC keeps '9001 pending' in its place (tickets.ts, pendingRef). */
+export const isPendingRef = (ref: string | null | undefined): boolean => / pending$/i.test(String(ref ?? '').trim());

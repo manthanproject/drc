@@ -104,25 +104,37 @@ test('history wording for follow-ups', () => {
 });
 
 test('Shiprocket claims never point at Velocity: reply on their ticket, or a new email', () => {
-	const sr = { ...r, order_no: '5573', forward_awb: '14326362309730', carrier_name: 'Xpressbees Surface 2kg' };
-	const due = followText(c({ courier: 'shiprocket', reason: 'wrong_product', ticket_ref: '#10721222' }), sr, 'due');
-	assert.equal(due.where, 'Reply on Shiprocket ticket #10721222');
+	const sr = { ...r, order_no: '9005', forward_awb: '100000000000005', carrier_name: 'Xpressbees Surface 2kg' };
+	const due = followText(c({ courier: 'shiprocket', reason: 'wrong_product', ticket_ref: '#90000005' }), sr, 'due');
+	assert.equal(due.where, 'Reply on Shiprocket ticket #90000005');
 	assert.equal(due.subject, null, 'a reply needs no subject');
 	assert.match(due.body, /Following up on this ticket/);
 	const none = followText(c({ courier: 'shiprocket', reason: 'wrong_product', ticket_ref: null }), sr, 'due');
 	assert.equal(none.where, 'New email to support@shiprocket.com');
 	assert.doesNotMatch(none.where + none.body, /Velocity/);
-	assert.equal(followText(c({ courier: 'shiprocket', ticket_ref: '10546698' }), sr, 'rejected').where, 'New email to support@shiprocket.com (the old ticket is closed)');
-	assert.equal(followText(c({ courier: 'shiprocket', status: 'approved', ticket_ref: '10546698' }), sr, 'credit_due').where, 'Reply on Shiprocket ticket 10546698');
-	assert.equal(withdrawText(c({ courier: 'shiprocket', ticket_ref: '#10721222' }), sr).where, 'Reply on Shiprocket ticket #10721222');
+	assert.equal(followText(c({ courier: 'shiprocket', ticket_ref: '90000006' }), sr, 'rejected').where, 'New email to support@shiprocket.com (the old ticket is closed)');
+	assert.equal(followText(c({ courier: 'shiprocket', status: 'approved', ticket_ref: '90000006' }), sr, 'credit_due').where, 'Reply on Shiprocket ticket 90000006');
+	assert.equal(withdrawText(c({ courier: 'shiprocket', ticket_ref: '#90000005' }), sr).where, 'Reply on Shiprocket ticket #90000005');
 	assert.equal(withdrawText(c({ courier: 'shiprocket' }), sr).where, 'Shiprocket → Support → Help & Support (or a new email)');
 	// Velocity unchanged
 	assert.equal(followText(c({ courier: 'velocity' }), r, 'due').where, 'New Velocity support ticket');
-	assert.equal(followText(c({ courier: 'velocity', channel: 'support_ticket', ticket_ref: '#128400' }), r, 'due').where, 'Reply on ticket #128400');
-	assert.equal(followText(c({ courier: 'velocity', ticket_ref: '#128400' }), r, 'due').where, 'New Velocity support ticket', 'a Velocity panel dispute with a ref is still a panel dispute');
+	assert.equal(followText(c({ courier: 'velocity', channel: 'support_ticket', ticket_ref: '#900400' }), r, 'due').where, 'Reply on ticket #900400');
+	assert.equal(followText(c({ courier: 'velocity', ticket_ref: '#900400' }), r, 'due').where, 'New Velocity support ticket', 'a Velocity panel dispute with a ref is still a panel dispute');
 });
 
 test('Gmail compose link carries address, subject and text', () => {
 	const u = gmailCompose('support@shiprocket.com', 'A & B', 'line 1\nline 2');
 	assert.match(u, /^https:\/\/mail\.google\.com\/mail\/\?authuser=admin@dropy\.in&view=cm&fs=1&to=support%40shiprocket\.com&su=A%20%26%20B&body=line%201%0Aline%202$/);
+});
+
+test('no ticket number yet: the follow-up asks for it, nothing says "ticket 9001 pending"', () => {
+	const claim: FollowClaim = { id: '1', rto_id: 'a', reason: 'lost', status: 'raised', courier: 'velocity', channel: 'support_ticket', ticket_ref: '9001 pending', claimed_amount: 1999, raised_at: '2026-12-21T06:30:00Z' };
+	const parcel = { order_no: '9001', forward_awb: '7D100000001', carrier_name: 'DTDC Standard 250G', order_value: 1999 };
+	const t = followText(claim, parcel, 'due');
+	assert.equal(t.where, 'New Velocity support ticket');
+	assert.equal(t.subject, 'Ticket number not received: AWB 7D100000001 | #Dropy-9001');
+	assert.match(t.body, /We raised a support ticket for the RTO below on 21 Dec 2026, but its ticket number has not reached us\.\n\nOrder: #Dropy-9001\nAWB: 7D100000001 \(DTDC\)/);
+	assert.match(t.body, /Please share the ticket number and an update within 24 hours\./);
+	assert.doesNotMatch(`${t.where}${t.subject}${t.body}${withdrawText(claim, parcel).where}`, /pending/i);
+	assert.equal(followText({ ...claim, courier: 'shiprocket' }, parcel, 'waiting').where, 'New email to support@shiprocket.com');
 });

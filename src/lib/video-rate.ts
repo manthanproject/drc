@@ -19,6 +19,18 @@ export const askFor = (wantedBps: number, factor: number | null) => Math.max(250
 /** Size the whole video will have if it goes on like this. */
 export const projected = (bytes: number, doneSecs: number, allSecs: number) => (doneSecs > 0 ? (bytes / doneSecs) * allSecs : 0);
 
+/**
+ * Picture size and frames per second of a small copy. An unboxing video shows the label close up: 720p is enough.
+ * A packing video is filmed in 4K from above, so the label is small in it: at 720p the AWB barcode could not be read in
+ * either of two real videos, at 1080p in one, at 1440p in both (29 Dec 2026). Fewer frames leave more bits for each.
+ * far: the label is far from the camera. Not known (a file picked by hand): yes for a 4K video.
+ */
+export function copyShape(w: number, h: number, far = Math.max(w, h) > 1920): { w: number; h: number; fps: number } {
+	const k = Math.min(1, (far ? 2560 : 1280) / Math.max(w, h));
+	const even = (n: number) => Math.max(2, Math.round((n * k) / 2) * 2);
+	return { w: even(w), h: even(h), fps: far ? 10 : 30 };
+}
+
 const KEY = 'drc-video-rate';
 export function knownFactor(): number | null {
 	try {

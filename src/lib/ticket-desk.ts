@@ -1,7 +1,7 @@
 // Ticket desk (9 Dec 2026): put one courier ticket number on any mix of parcels, then track every ticket.
 // Pure, tested. The SQL side is public.assign_ticket / ticket_follow_up / ticket_close (0027).
 import { DAY, num, orderLabel, dateShort, isNonDropy, lastMove, eventText, type Rto, type Rules } from './dashboard.ts';
-import { dateLong, dateTimeLong, carrierShort, claimReasonLabel, placeText } from './claims.ts';
+import { dateLong, dateTimeLong, carrierShort, claimReasonLabel, placeText, isPendingRef } from './claims.ts';
 import { cleanTicketRef } from './tickets.ts';
 import { mailState, ticketNoOfRef, type MailRow, type TicketMailState } from './ticket-mail.ts';
 
@@ -129,7 +129,7 @@ export function planRow(r: Rto, open: DeskClaim | null, ticketRef: string, couri
 		return { ...base, action: 'raise_draft', what: `${claimReasonLabel(open.reason)} draft → raised on this ticket`, reason: open.reason, ok: true, at };
 	if (open.status === 'approved')
 		return { ...base, action: 'credit_chase', what: `Approved, credit note not paid → chase it on this ticket${open.ticket_ref ? ` (was ${open.ticket_ref})` : ''}`, reason: 'credit', ok: true, at };
-	if (open.channel === 'support_ticket' && !open.ticket_ref)
+	if (open.channel === 'support_ticket' && (!open.ticket_ref || isPendingRef(open.ticket_ref)))
 		return { ...base, action: 'add_ref', what: `${claimReasonLabel(open.reason)} claim gets this ticket number`, reason: open.reason, ok: true, at };
 	return {
 		...base, action: 'move', reason: open.reason, ok: true, at,
@@ -209,7 +209,9 @@ export function followUpText(t: Pick<TicketSummary, 'ref' | 'raisedAt' | 'parcel
 				: 'Please review and approve these claims.';
 	return [
 		'Hi Team,',
-		`Following up on ticket ${t.ref}${t.raisedAt ? ` (raised ${dateLong(t.raisedAt)})` : ''}. No resolution yet for:`,
+		isPendingRef(t.ref)
+			? `Following up on the ticket we raised${t.raisedAt ? ` on ${dateLong(t.raisedAt)}` : ''} (its number has not reached us). No resolution yet for:`
+			: `Following up on ticket ${t.ref}${t.raisedAt ? ` (raised ${dateLong(t.raisedAt)})` : ''}. No resolution yet for:`,
 		...open.map((p) => `${p.awb} (${p.orderName})`),
 		ask,
 		...SIGN

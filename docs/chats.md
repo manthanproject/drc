@@ -3,8 +3,8 @@
 | Name | From | Work |
 |---|---|---|
 | DRC | 3 Oct – 23 Dec 2026 | planning, all phases, courier mails, auto-drafts, this memory |
-| DRC 2 | 23 – 24 Dec 2026 | claims checked and pushed back, videos without sound, collage with a readable label |
-| DRC 3 | from 24 Dec 2026 | report after scanning, daily fixes and improvements |
+| DRC 2 | 23 – 29 Dec 2026 | claims checked and pushed back, videos without sound, collage with a readable label, files that fit the couriers' forms |
+| DRC 3 | from 29 Dec 2026 | open cases, report after scanning, daily fixes and improvements |
 
 The next one is **DRC 4**. Open it inside the Claude Project "Dropy India".
 

@@ -9,12 +9,15 @@
 		prefill = '',
 		ticketRef = '',
 		courier: startCourier = 'velocity',
+		numberOnly = false,
 		onsaved,
 		oncancel
 	}: {
 		prefill?: string;
 		ticketRef?: string;
 		courier?: DeskCourier;
+		/** the ticket is raised already, only its number was missing */
+		numberOnly?: boolean;
 		onsaved: (r: { event_id: number | null; n: number; new: number; raised: number; moved: number; same: number; ticket_ref: string }) => void;
 		oncancel: () => void;
 	} = $props();
@@ -114,28 +117,32 @@
 
 <section class="card sheet" aria-labelledby="nt-h">
 	<div class="sh">
-		<h2 id="nt-h">{adding ? `Add parcels to ${ticketRef}` : 'New ticket'}</h2>
+		<h2 id="nt-h">{numberOnly ? 'Add the ticket number' : adding ? `Add parcels to ${ticketRef}` : 'New ticket'}</h2>
 		<button class="ghost" onclick={oncancel}>Close</button>
 	</div>
-	<ol class="steps small muted">
-		<li>Paste order nos or AWBs</li>
-		<li>Check</li>
-		<li>Copy the text into Velocity / Shiprocket</li>
-		<li>Type the ticket no. they give you, then Save</li>
-	</ol>
+	{#if !numberOnly}
+		<ol class="steps small muted">
+			<li>Paste order nos or AWBs</li>
+			<li>Check</li>
+			<li>Copy the text into Velocity / Shiprocket</li>
+			<li>Type the ticket no. they give you, then Save</li>
+		</ol>
+	{/if}
 
-	{#if !adding}
+	{#if !adding && !numberOnly}
 		<div class="seg" role="group" aria-label="Courier">
 			<button class:on={courier === 'velocity'} onclick={() => { courier = 'velocity'; checked = false; }}>Velocity</button>
 			<button class:on={courier === 'shiprocket'} onclick={() => { courier = 'shiprocket'; checked = false; }}>Shiprocket</button>
 		</div>
 	{/if}
 
-	<label class="fl">
-		<span class="small">Order nos or AWBs (any order, commas or new lines)</span>
-		<textarea bind:value={text} rows="4" placeholder={'7D144222239\n2567Z\n#Dropy-5552'} oninput={() => (checked = false)}></textarea>
-	</label>
-	<button class="b2" onclick={check} disabled={busy || !text.trim()}>{busy && !checked ? 'Checking…' : checked ? 'Check again' : 'Check'}</button>
+	{#if !numberOnly}
+		<label class="fl">
+			<span class="small">Order nos or AWBs (any order, commas or new lines)</span>
+			<textarea bind:value={text} rows="4" placeholder={'7D100000001\n9002N\n#Dropy-9003'} oninput={() => (checked = false)}></textarea>
+		</label>
+		<button class="b2" onclick={check} disabled={busy || !text.trim()}>{busy && !checked ? 'Checking…' : checked ? 'Check again' : 'Check'}</button>
+	{/if}
 
 	{#if checked}
 		{#if rows.length}
@@ -153,21 +160,23 @@
 		{#if notFound.length}<p class="warnline small">Not in DRC: {notFound.join(', ')}</p>{/if}
 
 		{#if okRows.length}
-			<p class="small"><b>{okRows.length}</b> parcel{okRows.length > 1 ? 's' : ''} go on the ticket · <b>{inr(okValue)}</b></p>
-			<div class="mailrow">
-				<a class="b2 solid" href={gmailCompose(courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL, subject, body)} target="_blank" rel="noopener noreferrer">Write in Gmail ↗</a>
-				<span class="small muted">Opens an email to {courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL} with the text below. Send it, then type the ticket no. they reply with.</span>
-			</div>
-			<details class="txt">
-				<summary>Ticket text to paste</summary>
-				<div class="tl"><span class="small muted">Subject</span><button class="ghost sm" onclick={() => copy(subject, 'subject')}>{copied === 'subject' ? 'Copied' : 'Copy subject'}</button></div>
-				<input class="subj" bind:value={subject} />
-				<div class="tl"><span class="small muted">Message</span><button class="ghost sm" onclick={() => copy(body, 'body')}>{copied === 'body' ? 'Copied' : 'Copy message'}</button></div>
-				<textarea class="body" bind:value={body} rows="12"></textarea>
-			</details>
+			{#if !numberOnly}
+				<p class="small"><b>{okRows.length}</b> parcel{okRows.length > 1 ? 's' : ''} go on the ticket · <b>{inr(okValue)}</b></p>
+				<div class="mailrow">
+					<a class="b2 solid" href={gmailCompose(courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL, subject, body)} target="_blank" rel="noopener noreferrer">Write in Gmail ↗</a>
+					<span class="small muted">Opens an email to {courier === 'shiprocket' ? SHIPROCKET_SUPPORT_EMAIL : VELOCITY_SUPPORT_EMAIL} with the text below. Send it, then type the ticket no. they reply with.</span>
+				</div>
+				<details class="txt">
+					<summary>Ticket text to paste</summary>
+					<div class="tl"><span class="small muted">Subject</span><button class="ghost sm" onclick={() => copy(subject, 'subject')}>{copied === 'subject' ? 'Copied' : 'Copy subject'}</button></div>
+					<input class="subj" bind:value={subject} />
+					<div class="tl"><span class="small muted">Message</span><button class="ghost sm" onclick={() => copy(body, 'body')}>{copied === 'body' ? 'Copied' : 'Copy message'}</button></div>
+					<textarea class="body" bind:value={body} rows="12"></textarea>
+				</details>
+			{/if}
 			<div class="row2">
-				<label class="fl"><span class="small">Ticket no.</span><input bind:value={ref} placeholder="129615" inputmode="numeric" disabled={adding} /></label>
-				<label class="fl"><span class="small">Raised on</span><input type="date" bind:value={raisedOn} max={todayIst()} /></label>
+				<label class="fl"><span class="small">Ticket no.</span><input bind:value={ref} placeholder="900001" inputmode="numeric" disabled={adding} /></label>
+				{#if !numberOnly}<label class="fl"><span class="small">Raised on</span><input type="date" bind:value={raisedOn} max={todayIst()} /></label>{/if}
 			</div>
 			<button class="btn" onclick={save} disabled={busy || !cleanRef}>
 				{busy ? 'Saving…' : cleanRef ? `Save ${cleanRef} on ${okRows.length} parcel${okRows.length > 1 ? 's' : ''}` : 'Type the ticket no. to save'}

@@ -50,4 +50,37 @@ assert.match(claimsPage, /#9009\b/); assert.doesNotMatch(claimsPage, /#9008\b|#9
 const paid = await post('/api/tickets/check', { text: '9008 9009', courier: 'velocity', ticket_ref: '900123' });
 assert.deepEqual(paid.rows.map((r) => [r.label, r.ok]), [['#9008', false], ['#9009', true]]); assert.match(paid.rows[0].what, /Already paid/); ok('New ticket: a paid parcel is left out');
 assert.equal((await fetch(`${BASE}/api/mail/drafts`)).status, 401); ok('no token, no drafts');
+
+// ---- 29 Dec: remarks that fit Shiprocket's box, files for the courier's form, no ticket number yet ----
+const id = (x) => `00000000-0000-0000-0000-0000000000${x}`;
+const row = async (table, q) => (await (await fetch(`http://127.0.0.1:3001/${table}?${q}`)).json())[0];
+await post(`/api/rto/${id('a7')}/mdnd`, {});
+const short = (await row('claims', `rto_id=eq.${id('a7')}&select=description`)).description;
+assert.ok(short.length <= 255, String(short.length)); assert.match(short, /^RTO #Dropy-9007E .*never reached our warehouse\. Please share the POD or settle Rs 1,999\. Packing video: https:\/\/drive\.google\.com\/file\/d\/1PACKVIDEO9007abcdefghijklmnopqrs\/view/); ok(`Shiprocket "not received" remarks: ${short.length} characters, the video link whole`);
+
+const get = (path, on = true) => fetch(BASE + path, on ? { headers: { cookie } } : {});
+const info = async () => (await get(`/api/rto/${id('b1')}/packing?files=1`)).json();
+const byWhat = (i) => Object.fromEntries(i.files.map((f) => [f.what, f]));
+let f = byWhat(await info());
+assert.deepEqual([f.packing.size, f.unboxing.size, f.collage.size, f.packing.small], [56_200_000, 8_300_000, 900_000, null]); ok('claim files: sizes from DRC, and from Drive where DRC has none');
+const piece = await get(`/api/file/${f.packing.id}?s=${f.packing.sig}&from=52000000`);
+assert.equal(piece.status, 200); assert.equal(piece.headers.get('x-total'), '56200000'); assert.equal((await piece.arrayBuffer()).byteLength, 4_000_000); ok('a packing video comes in pieces of 4 MB');
+assert.equal((await get(`/api/file/${f.packing.id}?s=${f.collage.sig}`)).status, 404); assert.equal((await get(`/api/file/${f.packing.id}?s=${f.packing.sig}`, false)).status, 401); ok('no file without DRC\'s own proof, none without a login');
+const up = await post(`/api/rto/${id('b1')}/media-session`, { kind: 'small_copy', what: 'packing', of: f.packing.id, sig: f.packing.sig, awb: 'yes', mimeType: 'video/mp4', size: 7_000_000, name: 'packing_small.mp4' });
+assert.match(up.name, /^9011_packing_small_\d{8}-\d{4}\.mp4$/);
+assert.equal((await fetch(up.uploadUrl, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: Buffer.alloc(7_000_000, 'ftypisom') })).status, 200);
+f = byWhat(await info());
+assert.deepEqual([f.packing.small.size, f.packing.small.awb, f.unboxing.small], [7_000_000, 'yes', null]); ok('the small copy is found again, with its AWB check');
+assert.equal((await fetch(`${BASE}/api/rto/${id('b1')}/media-session`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, cookie }, body: JSON.stringify({ kind: 'small_copy', what: 'packing', of: 'SOMEOTHERFILE', sig: 'x', mimeType: 'video/mp4', size: 5, name: 'a.mp4' }) })).status, 400); ok('no small copy of a file DRC did not list');
+
+await post('/api/ticket', { rto_ids: [id('a9')], ticket_ref: '9009 pending' });
+const refused = await fetch(`${BASE}/api/tickets/assign`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, cookie }, body: JSON.stringify({ courier: 'velocity', ticket_ref: '900777', rto_ids: [id('a9'), id('ff')] }) });
+assert.equal(refused.status, 404); assert.equal((await row('claims', `rto_id=eq.${id('a9')}&status=neq.closed&select=ticket_ref`)).ticket_ref, '9009 pending'); ok('a ticket number DRC refuses changes nothing');
+const open9 = () => row('claims', `rto_id=eq.${id('a9')}&status=neq.closed&select=status,ticket_ref,ticket_url`);
+const first = await post('/api/tickets/assign', { courier: 'velocity', ticket_ref: '900776', rto_ids: [id('a9')] });
+await post('/api/rto/undo', { event_id: first.event_id });
+assert.deepEqual([(await open9()).status, (await open9()).ticket_ref], ['raised', '9009 pending']); ok('Undo brings "No number yet" back');
+await post('/api/tickets/assign', { courier: 'velocity', ticket_ref: '900777', rto_ids: [id('a9')] });
+const numbered = await row('claims', `rto_id=eq.${id('a9')}&status=neq.closed&select=status,ticket_ref,ticket_url`);
+assert.deepEqual([numbered.status, numbered.ticket_ref], ['raised', '#900777']); assert.match(numbered.ticket_url, /900777$/); ok('"No number yet" becomes the real number, without an escalation');
 console.log('RIG OK');

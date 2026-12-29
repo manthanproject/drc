@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { claimReasonLabel, claimStatus, velocityDisputeType, velocityOrderUrl, driveFileUrl, driveFolderUrl, shiprocketDispute, shiprocketDeadline, SHIPROCKET_APP } from '#lib/claims.ts';
+	import { claimReasonLabel, claimStatus, velocityDisputeType, velocityOrderUrl, driveFileUrl, driveFolderUrl, fitRemarks, shiprocketDispute, shiprocketDeadline, SHIPROCKET_APP, SHIPROCKET_REMARKS_MAX } from '#lib/claims.ts';
+	import type { PackingInfo } from '#lib/claim-files.ts';
+	import ClaimFiles from './ClaimFiles.svelte';
 	import { dateShort, inr, num } from '#lib/dashboard.ts';
 	import { istTime } from '#lib/scanlog.ts';
 	import FollowUpPanel from './FollowUpPanel.svelte';
@@ -13,14 +15,16 @@
 		orderNo,
 		folderId,
 		media,
-		packingUrl = null,
+		packing = null,
 		onraised,
 		rto = null,
 		followHours = 48,
 		mailThread = null,
 		onchanged
 	}: {
-		claim: ClaimRow; orderNo: string | null; folderId: string | null; media: MediaRow[]; packingUrl?: string | null; onraised: (eventId: number) => void;
+		claim: ClaimRow; orderNo: string | null; folderId: string | null; media: MediaRow[]; onraised: (eventId: number) => void;
+		/** answer of /api/rto/[id]/packing?files=1 (packing video + the claim's files); null while it is on its way */
+		packing?: PackingInfo | null;
 		/** Phase 5: with the RTO facts, an open raised claim shows its follow-up panel */
 		rto?: TextRto | null; followHours?: number; onchanged?: (eventId: number, text: string) => void;
 		/** Gmail thread (admin@dropy.in) of this claim's courier ticket, when DRC has its emails */
@@ -35,11 +39,7 @@
 	let busy = $state(false);
 	let err = $state('');
 	let copied = $state<'' | 'type' | 'text' | 'awb'>('');
-	$effect.pre(() => {
-		text = claim.description ?? '';
-		saved = claim.description ?? '';
-	});
-
+	const packingUrl = $derived(packing?.url ?? null);
 	const st = $derived(claimStatus(claim.status));
 	const vType = $derived(velocityDisputeType(claim.reason));
 	const draft = $derived(claim.status === 'draft');
@@ -51,8 +51,20 @@
 	const srType = $derived(shiprocketDispute(claim.reason));
 	const srDue = $derived(isSr ? shiprocketDeadline(rto?.rto_delivered_at) : null);
 	const srLate = $derived(!!srDue && Date.parse(srDue) < Date.now());
+	$effect.pre(() => {
+		// an old long draft for Shiprocket is shown the way it fits into its box
+		text = draft && isSr ? fitRemarks(claim.description ?? '') : (claim.description ?? '');
+		saved = claim.description ?? '';
+	});
+
+	const tooLong = $derived(isSr && text.length > SHIPROCKET_REMARKS_MAX);
 	const byKind = (k: string) => media.find((m) => m.kind === k);
-	const photos = $derived(['collage', 'front', 'back', 'label'].map((k) => [k, byKind(k)] as const).filter(([, m]) => !!m));
+	// plain links, only for when Drive's own list can't be read
+	const FALLBACK = { unboxing_video: 'Unboxing video', collage: 'Photo collage', front: 'Front photo', back: 'Back photo', label: 'Label photo' };
+	const fallback = $derived([
+		...Object.entries(FALLBACK).flatMap(([k, label]) => (byKind(k) ? [{ label, url: driveFileUrl(byKind(k)!.drive_file_id) }] : [])),
+		...(packingUrl ? [{ label: 'Packing video', url: packingUrl }] : [])
+	]);
 	const orderName = $derived(/^\d+[a-z]?(-\d+)*$/i.test(orderNo ?? '') ? `#Dropy-${orderNo}` : orderNo ?? '');
 
 	async function copy(value: string, what: 'type' | 'text' | 'awb') {
@@ -190,10 +202,11 @@
 				<div class="sb">
 					<label for="rm-{claim.id}"><b>Paste the remarks</b></label>
 					{#if !claim.description && !text}<span class="small muted">No draft text (this claim was made before DRC wrote remarks).</span>{/if}
-					{#if isSr && text.length > 255}<span class="small late">Shiprocket keeps only 255 characters ({text.length} now): shorten it before copying.</span>{/if}
-					<textarea id="rm-{claim.id}" rows="8" bind:value={text}></textarea>
+					<textarea id="rm-{claim.id}" rows={isSr ? 5 : 8} bind:value={text}></textarea>
+					{#if isSr}<span class="small count" class:late={tooLong}>{text.length} of {SHIPROCKET_REMARKS_MAX} characters{tooLong ? ': Shiprocket cuts off the rest' : ''}</span>{/if}
 					<div class="row">
-						<button class="go accb" disabled={!text.trim()} onclick={() => copy(text, 'text')}>{copied === 'text' ? 'Copied ✓' : 'Copy remarks'}</button>
+						{#if tooLong}<button class="go accb" onclick={() => { text = fitRemarks(text); void copy(text, 'text'); }}>Shorten and copy</button>
+						{:else}<button class="go accb" disabled={!text.trim()} onclick={() => copy(text, 'text')}>{copied === 'text' ? 'Copied ✓' : 'Copy remarks'}</button>{/if}
 						{#if text !== saved}<button class="go" disabled={busy || !text.trim()} onclick={saveText}>Save edit</button>{:else}<span class="small muted">Editable before copying</span>{/if}
 					</div>
 				</div>
@@ -205,19 +218,16 @@
 					{#if isSr && srType?.pick}
 						<span class="small muted">Shiprocket scores the proofs (more points, faster result):</span>
 						<ul class="srp">
-							<li><b>Unboxing video</b> +50 · MP4/MOV, max 25 MB</li>
-							<li><b>Package image with readable AWB</b> +15 · the full-size label photo{photos.some(([k]) => k === 'label') ? '' : ' (this claim has only the collage)'}</li>
+							<li><b>Unboxing video</b> +50 · MP4 or MOV, up to about 10 MB</li>
+							<li><b>Package image with readable AWB</b> +15 · the full-size label photo{byKind('label') ? '' : ' (this claim has only the collage)'}</li>
 							<li><b>Negative remarks on POD</b> +25 · only if the delivery slip was signed with a remark</li>
 							<li><b>Additional proofs</b> +10 · a pre-ship packing photo</li>
 						</ul>
 					{/if}
-					<div class="files">
-						{#if folderId}<div><span>Claim folder in Drive<small class="muted">anyone with the link can view</small></span><a href={driveFolderUrl(folderId)} target="_blank" rel="noopener noreferrer">Open folder</a></div>{/if}
-						{#if photos.length}<div><span>{photos.some(([k]) => k === 'collage') ? (photos.some(([k]) => k === 'label') ? 'Photo collage + label (full size)' : 'Photo collage') : 'Front, back, label photos'}<small class="muted">download to attach</small></span><span class="links">{#each photos as [k, m] (k)}<a href={driveFileUrl(m!.drive_file_id)} target="_blank" rel="noopener noreferrer">{k}</a>{/each}</span></div>{/if}
-						{#if byKind('unboxing_video')}<div><span>Unboxing video<small class="muted">link is in the remarks</small></span><a href={driveFileUrl(byKind('unboxing_video')!.drive_file_id)} target="_blank" rel="noopener noreferrer">Open</a></div>{/if}
-						{#if packingUrl}<div><span>Packing video<small class="muted">from DROPPY-Log{byKind('packing_shortcut') ? ', shortcut in the folder' : ''}</small></span><a href={packingUrl} target="_blank" rel="noopener noreferrer">Open</a></div>{/if}
-						{#if !folderId && !media.length}<span class="small muted">No media recorded in DRC for this claim.</span>{/if}
-					</div>
+					<ClaimFiles
+						rtoId={claim.rto_id} {orderNo} courier={claim.courier ?? 'velocity'} awb={rto?.forward_awb ?? null} info={packing} {fallback}
+						folderUrl={folderId ? driveFolderUrl(folderId) : null} optional={claim.reason === 'mdnd' || claim.reason === 'lost'}
+					/>
 				</div>
 			</li>
 			{#if draft}
@@ -264,13 +274,8 @@
 	.lnk:disabled { opacity: 0.55; cursor: default; }
 	.vt { padding: 9px 12px; border-radius: 12px; background: var(--sunk); font-weight: 700; }
 	textarea { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 10px 12px; font-size: 13.5px; line-height: 1.5; resize: vertical; }
-	.files { display: flex; flex-direction: column; }
-	.files > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
-	.files span { display: flex; flex-direction: column; font-weight: 600; font-size: 13.5px; }
-	.files small { font-weight: 500; font-size: 12px; }
-	.files a { color: var(--acc); font-weight: 600; font-size: 13.5px; }
-	.files .links { flex-direction: row; gap: 10px; }
-	.files .links a { text-transform: capitalize; }
+	.count { margin: -2px 0 0; color: var(--muted); }
+	.count.late { margin: -2px 0 0; color: var(--bad); }
 	input { height: 42px; flex: 1; min-width: 140px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 0 12px; font-size: 14px; }
 	.sr { position: absolute; left: -9999px; }
 	.tref { color: var(--acc); font-weight: 700; }

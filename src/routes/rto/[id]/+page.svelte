@@ -21,6 +21,7 @@
 	import { istTime, isToday } from '#lib/scanlog.ts';
 	import { describe } from '#lib/history.ts';
 	import { velocityRefunded } from '#lib/returns-map.ts';
+	import type { PackingInfo } from '#lib/claim-files.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -59,7 +60,7 @@
 			err = 'Copy blocked by the browser: select the text and copy it by hand.';
 		}
 	}
-	let packing = $state<{ state: string; url?: string } | null>(null);
+	let packing = $state<PackingInfo | null>(null);
 	let exact = $state<any>(null);
 	let busy = $state(false);
 	let err = $state('');
@@ -90,7 +91,7 @@
 			clean.searchParams.delete('msg');
 			replaceState(clean, {});
 		}
-		if (r.forward_awb) fetch(`/api/rto/${r.id}/packing`).then((x) => x.json()).then((x) => (packing = x)).catch(() => (packing = { state: 'error' }));
+		if (r.forward_awb) fetch(`/api/rto/${r.id}/packing${data.claims.length ? '?files=1' : ''}`).then((x) => (x.ok ? x.json() : { state: 'error' })).catch(() => ({ state: 'error' })).then((x) => (packing = x));
 		if (r.forward_awb && (r.kind ?? 'rto') === 'rto') fetch(`/api/rto/${r.id}/reason`).then((x) => x.json()).then((x) => (exact = x)).catch(() => (exact = { state: 'error' }));
 		else exact = { state: 'none' };
 	});
@@ -232,7 +233,7 @@
 			</div>
 		{/if}
 				{#each claims as c (c.id)}
-			<div class="o-claim"><ClaimCard claim={c} orderNo={r.order_no} folderId={r.media_folder_id} media={data.media} packingUrl={packing?.state === 'found' ? packing.url : null} onraised={raised} rto={r} followHours={data.followHours} mailThread={data.mailThreads?.[c.id] ?? null} onchanged={changed} /></div>
+			<div class="o-claim"><ClaimCard claim={c} orderNo={r.order_no} folderId={r.media_folder_id} media={data.media} {packing} onraised={raised} rto={r} followHours={data.followHours} mailThread={data.mailThreads?.[c.id] ?? null} onchanged={changed} /></div>
 		{/each}
 		{#if disputes.length}
 			<div class="card o-dispute">

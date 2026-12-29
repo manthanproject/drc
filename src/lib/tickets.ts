@@ -181,4 +181,8 @@ export function cleanTicketRef(v: unknown): string {
 	return /^\d+$/.test(s) ? `#${s}` : s.slice(0, 40);
 }
 
+/** The courier has not sent a number yet: '9001 pending' stands in for it, and "Add to DRC" on Tickets puts the real one there. */
+export const pendingRef = (rows: Pick<TicketRow, 'label'>[]): string =>
+	cleanTicketRef(`${(rows[0]?.label ?? '').replace(/^#/, '').slice(0, 20)}${rows.length > 1 ? ` +${rows.length - 1}` : ''} pending`);
+
 export const FRESHDESK_NEW = 'https://shipfast.freshdesk.com/support/tickets/new';

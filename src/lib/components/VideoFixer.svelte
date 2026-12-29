@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { SHIPROCKET_VIDEO_MAX, shiprocketVideoOk } from '#lib/claims.ts';
+	import { CLAIM_VIDEO_MAX, claimVideoOk } from '#lib/claims.ts';
 	import { fixVideoHeader, muteVideo, smallCopy, videoSeconds, mb, clock } from '#lib/video-fix.ts';
 
 	// file: start with this video (claim page). onresult: hand the ready video back instead of a Download button.
@@ -19,7 +19,7 @@
 	let abort: AbortController | null = null;
 	let href = $state('');
 
-	const base = (f: File) => f.name.replace(/\.\w+$/, '').replace(/_shiprocket$/, '');
+	const base = (f: File) => f.name.replace(/\.\w+$/, '').replace(/_(shiprocket|small)$/, '');
 
 	async function load(f: File) {
 		reset();
@@ -33,10 +33,10 @@
 		const fixed = await muteVideo(headed); // claim videos carry no sound
 		src = fixed;
 		secs = await videoSeconds(fixed);
-		if (shiprocketVideoOk(fixed.type || 'video/mp4', fixed.size) && /mp4|quicktime/.test(fixed.type || f.type)) {
+		if (claimVideoOk(fixed.type || 'video/mp4', fixed.size) && /mp4|quicktime/.test(fixed.type || f.type)) {
 			const same = headed === f; // only the sound went: keep its own type (an iPhone .mov stays a .mov)
-			const ready = fixed === f ? f : new File([fixed], same ? f.name.replace(/(\.\w+)$/, '_mute$1') : `${base(f)}_shiprocket.mp4`, { type: same ? f.type : 'video/mp4' });
-			done(ready, fixed === f ? 'Already fine for Shiprocket.' : [same ? '' : 'Header repaired. Same video, now readable by Shiprocket.', fixed === headed ? '' : 'Sound removed.'].filter(Boolean).join(' '));
+			const ready = fixed === f ? f : new File([fixed], same ? f.name.replace(/(\.\w+)$/, '_mute$1') : `${base(f)}_small.mp4`, { type: same ? f.type : 'video/mp4' });
+			done(ready, fixed === f ? 'Already fine for both couriers.' : [same ? '' : 'Header repaired. Same video, now readable by the courier.', fixed === headed ? '' : 'Sound removed.'].filter(Boolean).join(' '));
 		} else phase = 'big';
 	}
 
@@ -55,14 +55,14 @@
 		note = '';
 		err = '';
 		abort = new AbortController();
-		const name = `${base(src)}_shiprocket.mp4`;
+		const name = `${base(src)}_small.mp4`;
 		try {
 			let last = 0;
-			const f = await smallCopy(src, SHIPROCKET_VIDEO_MAX, name, (p) => {
+			const f = await smallCopy(src, CLAIM_VIDEO_MAX, name, (p) => {
 				if (p < last) note = 'Coming out too big, starting again smaller…';
 				last = p;
 				pct = Math.round(p * 100);
-			}, abort.signal);
+			}, abort.signal, onresult ? false : undefined); // the claim page hands in an unboxing video
 			done(f, `Shrunk from ${mb(src.size)} to ${mb(f.size)}.`);
 		} catch (e) {
 			if ((e as { name?: string })?.name === 'AbortError') {
@@ -108,11 +108,11 @@
 	});
 </script>
 
-<section class="fixer" class:drag={dragging} ondragover={(e) => { e.preventDefault(); dragging = true; }} ondragleave={() => (dragging = false)} ondrop={dropped} aria-label="Fix a video for Shiprocket">
+<section class="fixer" class:drag={dragging} ondragover={(e) => { e.preventDefault(); dragging = true; }} ondragleave={() => (dragging = false)} ondrop={dropped} aria-label="Fix a video">
 	<div class="top">
 		<div>
-			<h2>Fix a video for Shiprocket</h2>
-			<p class="small muted">Shiprocket's form says 25 MB but only takes videos up to about 10 MB. DRC repairs DRC recordings and shrinks big videos to under 9 MB, right here in the browser.</p>
+			<h2>Make a video fit the courier's form</h2>
+			<p class="small muted">Shiprocket takes videos up to about 10 MB, Velocity 20 MB for all files together. DRC repairs its own recordings and shrinks big videos to under 9 MB, right here in the browser.</p>
 		</div>
 		{#if onclose}<button type="button" class="b2" onclick={() => { abort?.abort(); onclose?.(); }}>Close</button>{/if}
 	</div>
@@ -135,9 +135,9 @@
 		{#if phase === 'checking'}
 			<p class="small muted" role="status">Checking the video…</p>
 		{:else if phase === 'big' && src}
-			<p class="bad small"><b>Too big for Shiprocket</b> ({mb(src.size)}, limit about 10 MB).</p>
+			<p class="bad small"><b>Too big</b> ({mb(src.size)}, the couriers take about 10 MB).</p>
 			<div class="row">
-				<button type="button" class="go" onclick={shrink}>Make Shiprocket copy</button>
+				<button type="button" class="go" onclick={shrink}>Make small copy</button>
 				<span class="small muted">Takes about {secs ? clock(secs) : 'as long as the video'}. Keep this screen open.</span>
 			</div>
 		{:else if phase === 'working'}
@@ -147,7 +147,7 @@
 				<button type="button" class="b2" onclick={() => abort?.abort()}>Stop</button>
 			</div>
 		{:else if phase === 'ready' && out}
-			<p class="okt small"><b>Ready for Shiprocket ✓</b> {mb(out.size)}{secs ? ` · ${clock(secs)}` : ''}. {note}</p>
+			<p class="okt small"><b>Ready ✓</b> {mb(out.size)}{secs ? ` · ${clock(secs)}` : ''}. {note}</p>
 			<div class="row">
 				{#if onresult}
 					<button type="button" class="go" onclick={() => out && onresult?.(out)}>Use this video</button>

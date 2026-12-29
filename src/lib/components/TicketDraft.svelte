@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { inr } from '#lib/dashboard.ts';
-	import { ticketText, cleanTicketRef, COURIER_NAME, FRESHDESK_NEW, type TicketRow } from '#lib/tickets.ts';
+	import { ticketText, cleanTicketRef, pendingRef, COURIER_NAME, FRESHDESK_NEW, type TicketRow } from '#lib/tickets.ts';
 
 	let {
 		rows,
@@ -42,15 +42,15 @@
 		}
 	}
 
-	async function markRaised() {
-		if (busy || !cleanRef || !rows.length) return;
+	async function markRaised(no = cleanRef) {
+		if (busy || !no || !rows.length) return;
 		busy = true;
 		err = '';
 		try {
 			const r = await fetch('/api/ticket', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ rto_ids: rows.map((x) => x.rtoId), ticket_ref: cleanRef, raised_on: raisedOn, description: `${subject}\n\n${body}` })
+				body: JSON.stringify({ rto_ids: rows.map((x) => x.rtoId), ticket_ref: no, raised_on: raisedOn, description: `${subject}\n\n${body}` })
 			});
 			const b = await r.json().catch(() => ({}));
 			if (!r.ok) {
@@ -113,10 +113,11 @@
 					<label class="sr" for="tk-on">Raised on</label>
 					<input id="tk-on" class="date" type="date" bind:value={raisedOn} max={todayIst()} />
 				</div>
-				<button class="go accb wide" disabled={busy || !cleanRef} onclick={markRaised}>
+				<button class="go accb wide" disabled={busy || !cleanRef} onclick={() => markRaised()}>
 					{busy ? 'Saving…' : cleanRef ? `✓ Mark raised on ${rows.length} parcel${rows.length > 1 ? 's' : ''}` : 'Type the ticket no. to mark raised'}
 				</button>
-				<span class="small muted">Sent by email? The ticket no. comes with their answer. Raised before DRC (like #106373)? Tick those parcels, type that ticket no. and the day it was raised.</span>
+				{#if !cleanRef}<button class="go wide" disabled={busy} onclick={() => markRaised(pendingRef(rows))}>No number yet: mark raised without it</button>{/if}
+				<span class="small muted">The number comes with the courier's first mail. Then press Add to DRC on the Tickets page. Raised before DRC (like #106373)? Tick those parcels, type that ticket no. and the day it was raised.</span>
 			</div>
 		</li>
 	</ol>

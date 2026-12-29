@@ -12,10 +12,12 @@ export type PackingRecord = {
 };
 
 const norm = (s: unknown) => String(s ?? '').trim().toUpperCase();
+/** dev/fake-google.mjs puts a made-up log here */
+const log = () => (globalThis as { __drcDroppyFake?: ReturnType<typeof sheetsReadonly> }).__drcDroppyFake ?? sheetsReadonly();
 
 /** Finds the DROPPY-Log row for a forward AWB. Read only. */
 export async function findPacking(awb: string): Promise<PackingRecord | null> {
-	const r = await sheetsReadonly().spreadsheets.values.get({
+	const r = await log().spreadsheets.values.get({
 		spreadsheetId: DROPPY_LOG_ID,
 		range: 'Sheet1',
 		majorDimension: 'ROWS'

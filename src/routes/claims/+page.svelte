@@ -11,6 +11,8 @@
 	import { inr, num, dateShort } from '#lib/dashboard.ts';
 	import { rtoHref, undoFromUrl } from '#lib/scan.ts';
 	import type { QueueRow } from '#lib/queue.ts';
+	import type { PackingInfo } from '#lib/claim-files.ts';
+	import { isPendingRef } from '#lib/claims.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -21,7 +23,7 @@
 	let undo = $state<{ text: string; eventId: number } | null>(null);
 	let busy = $state(false);
 	let err = $state('');
-	let packing = $state<Record<string, string | null>>({});
+	let packing = $state<Record<string, PackingInfo | null>>({});
 	let paneEl = $state<HTMLElement>();
 	// delivery claim form (parcel delivered to the customer, never came back)
 	let fwdOpen = $state(false);
@@ -61,15 +63,15 @@
 		replaceState(u, {});
 	});
 
-	// packing video link for the pane (DROPPY-Log lookup takes a few seconds)
+	// packing video and the claim's files for the pane (DROPPY-Log and Drive take a few seconds)
 	$effect(() => {
 		const id = sel;
 		if (!id || id in packing) return;
 		packing[id] = null;
-		fetch(`/api/rto/${id}/packing`)
-			.then((r) => r.json())
-			.then((p) => (packing[id] = p.state === 'found' ? p.url : null))
-			.catch(() => {});
+		fetch(`/api/rto/${id}/packing?files=1`)
+			.then((r) => (r.ok ? r.json() : { state: 'error' }))
+			.catch(() => ({ state: 'error' }))
+			.then((p) => (packing[id] = p));
 	});
 
 	function tick(g: TicketGroup, id: string) {
@@ -89,7 +91,8 @@
 		paneEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 	async function ticketRaised(eventId: number, n: number, ref: string) {
-		undo = { text: `Ticket ${ref} recorded on ${n} parcel${n > 1 ? 's' : ''}`, eventId };
+		const on = `${n} parcel${n > 1 ? 's' : ''}`;
+		undo = { text: isPendingRef(ref) ? `${on} marked raised. Ticket number still to come` : `Ticket ${ref} recorded on ${on}`, eventId };
 		ticked = [];
 		view = 'claim';
 		await invalidateAll();
@@ -227,7 +230,7 @@
 					</div>
 					{#if claim}
 						{#key claim.id}
-							<ClaimCard {claim} orderNo={info.order_no} folderId={info.media_folder_id} {media} packingUrl={packing[row.rtoId] ?? null} onraised={raised}
+							<ClaimCard {claim} orderNo={info.order_no} folderId={info.media_folder_id} {media} packing={packing[row.rtoId] ?? null} onraised={raised}
 								rto={info} followHours={data.rules.followHours} onchanged={changed} />
 						{/key}
 					{:else if row.kind === 'mdnd'}

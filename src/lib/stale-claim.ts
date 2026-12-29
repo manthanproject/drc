@@ -1,6 +1,8 @@
 // A "not received" (MDND) or "lost" claim on a parcel that has since been scanned in no longer applies:
 // it is withdrawn, with a line to the courier, and the parcel can then take an RTO claim (wrong product, damage…).
 
+import { isPendingRef } from './claims.ts';
+
 export const NOT_RECEIVED = new Set(['mdnd', 'lost']);
 export const LIVE = new Set(['draft', 'raised', 'waiting', 'escalated']);
 
@@ -20,9 +22,9 @@ const one = (p: ArrivedParcel) => (p.awb ? `${p.awb} (${p.orderName})` : p.order
 
 /** One message for the whole ticket: which parcels arrived (close them) and which are still missing (keep going). */
 export function arrivedTicketText(ticketRef: string, arrived: ArrivedParcel[], still: ArrivedParcel[]): string {
-	const ref = ticketRef.startsWith('#') || !/^\d+$/.test(ticketRef) ? ticketRef : `#${ticketRef}`;
+	const ref = isPendingRef(ticketRef) ? 'our ticket' : `ticket ${/^\d+$/.test(ticketRef) ? '#' : ''}${ticketRef}`;
 	const lines = [
-		`Update on ticket ${ref}: ${join(arrived.map(one))} ${arrived.length === 1 ? 'has' : 'have'} now reached our warehouse, please close ${arrived.length === 1 ? 'it' : 'them'}.` +
+		`Update on ${ref}: ${join(arrived.map(one))} ${arrived.length === 1 ? 'has' : 'have'} now reached our warehouse, please close ${arrived.length === 1 ? 'it' : 'them'}.` +
 			(still.length ? ` ${join(still.map(one))} ${still.length === 1 ? 'is' : 'are'} still not received, please continue on ${still.length === 1 ? 'it' : 'them'}.` : '')
 	];
 	return [...lines, '', 'Team Dropy | Dropy.in | support@dropy.in'].join('\n');

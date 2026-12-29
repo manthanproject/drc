@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { describe as say } from '../src/lib/history.ts';
-import { REASONS, reasonOf, velocityDisputeType, claimRemarks, isDummyItem, mediaFileName, extOf, dateLong, claimStatus, mdndRemarks, bulkSameMinute, dateTimeLong, shiprocketDispute, shiprocketDeadline, shiprocketRemarks } from '../src/lib/claims.ts';
+import { REASONS, reasonOf, velocityDisputeType, claimRemarks, isDummyItem, mediaFileName, extOf, dateLong, claimStatus, mdndRemarks, bulkSameMinute, dateTimeLong, shiprocketDispute, shiprocketDeadline, shiprocketRemarks, shiprocketMdndRemarks, fitRemarks, carrierShort } from '../src/lib/claims.ts';
 
 test('every reason maps to a Velocity dispute type (same mapping as create_rto_claim)', () => {
 	const want: Record<string, string> = { wrong: 'wrong_product', damaged: 'damaged', missing: 'missing_items', leak: 'damaged', empty: 'missing_items', near_expiry: 'wrong_product' };
@@ -137,4 +137,73 @@ test('a full-size label photo next to the collage keeps the new evidence count (
 	const { evidenceProgress } = await import('../src/lib/claims.ts');
 	assert.deepEqual(evidenceProgress(['unboxing_video', 'collage', 'label']), { have: 2, need: 2 });
 	assert.deepEqual(evidenceProgress(['collage', 'label']), { have: 1, need: 2 });
+});
+
+// ---------- Shiprocket's box keeps 255 characters and cuts the rest, links too (29 Dec 2026) ----------
+const LINK = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view';
+const NOT_BACK = { order_no: '9001N', forward_awb: 'SH100000001IN', carrier_name: 'India Post-Business Parcel Prepaid_2.0', order_value: 1999, rto_delivered_at: '2026-12-27T06:45:00Z', last_event_text: 'Return - Delivered', last_event_location: 'Hilltown S.O' };
+
+test('Shiprocket "not received" remarks: facts, request and the whole link in 255 characters', () => {
+	const t = shiprocketMdndRemarks({ ...NOT_BACK, packing: LINK });
+	assert.equal(t, `RTO #Dropy-9001N (AWB SH100000001IN) marked delivered 27 Dec, 12:15 pm at Hilltown S.O, but never reached our warehouse. Please share the POD or settle Rs 1,999. Packing video: ${LINK}`);
+	assert.ok(t.length <= 255, String(t.length));
+	assert.doesNotMatch(t, /\n|₹/); // one line, plain letters
+});
+
+test('Shiprocket "not received" remarks: never over 255, never half a link, whatever comes in', () => {
+	const places = ['Hilltown S.O', 'NAVI MUMBAI TURBHE MIDC SECTOR 19 PARCEL HUB AND DISTRIBUTION CENTRE , MAHARASHTRA', '', ' , '];
+	const orders = ['9001N', '9000000001', 'Offline 9005', '9006-1-1'];
+	for (const last_event_location of places)
+		for (const order_no of orders)
+			for (const packing of [LINK, null])
+				for (const bulk of [null, { count: 4, at: '2026-12-27T06:45:00Z' }]) {
+					const t = shiprocketMdndRemarks({ ...NOT_BACK, order_no, last_event_location, packing, bulk });
+					assert.ok(t.length <= 255, `${t.length}: ${t}`);
+					assert.match(t, /never reached our warehouse\./);
+					assert.match(t, /Please share the POD or settle Rs 1,999\./);
+					if (t.includes('http')) assert.ok(t.includes(LINK), t);
+				}
+	// a long place is shortened before the link goes
+	assert.match(shiprocketMdndRemarks({ ...NOT_BACK, last_event_location: 'HILLTOWN BRANCH , NEW HILLTOWN', packing: LINK }), /at HILLTOWN BRANCH, but never reached our warehouse\. .*\/view$/);
+	// 4 parcels "delivered" in one minute say more than the packing video
+	assert.match(shiprocketMdndRemarks({ ...NOT_BACK, packing: LINK, bulk: { count: 4, at: '2026-12-27T06:45:00Z' } }), /4 of our RTOs were marked delivered in the same minute, none arrived\./);
+});
+
+test('an old long draft is shortened when the card opens: same facts, whole link', () => {
+	const old = mdndRemarks({ ...NOT_BACK, packing: LINK });
+	assert.ok(old.length > 255);
+	const t = fitRemarks(old);
+	assert.ok(t.length <= 255, String(t.length));
+	assert.match(t, /^RTO #Dropy-9001N \(AWB SH100000001IN\) marked delivered 27 Dec, 12:15 pm at Hilltown S\.O, but never reached our warehouse\./);
+	assert.ok(t.includes('Please share the POD or settle Rs 1,999.'));
+	assert.ok(t.includes(LINK), t);
+	const many = fitRemarks(mdndRemarks({ ...NOT_BACK, packing: LINK, bulk: { count: 4, at: '2026-12-27T06:45:00Z' } }));
+	assert.ok(many.length <= 255 && many.includes('POD') && (many.includes(LINK) || many.includes('4 of our RTOs were marked delivered in the same minute, none arrived.')), many);
+	assert.equal(fitRemarks(t), t, 'a text that fits is left alone');
+	assert.equal(fitRemarks('Short text.\nSecond line.'), 'Short text.\nSecond line.');
+});
+
+test('a text typed by hand is shortened by whole sentences, never through a link', () => {
+	const typed = `Wrong product came back. ${'The box was sealed and we opened it on camera. '.repeat(5)}Packing video: ${LINK} Please approve the claim.`;
+	const t = fitRemarks(typed);
+	assert.ok(t.length <= 255, String(t.length));
+	assert.ok(t.startsWith('Wrong product came back.'));
+	assert.ok(t.includes(LINK));
+	assert.ok(t.includes('Please approve the claim.'));
+	// an old wrong-product text: what was found inside stays, before any link
+	const wrong = fitRemarks(claimRemarks({ order_no: '9001', forward_awb: '100000000000001', order_value: 1999, rto_delivered_at: '2026-12-27T06:45:00Z', received_at: '2026-12-28T10:03:00Z', reason: 'wrong', items: [{ title: 'Daily Multivitamin 180 Caps', qty: 1 }], links: { packing: LINK, unboxing: LINK, folder: LINK } }));
+	assert.ok(wrong.length <= 255 && wrong.includes('we found a different product inside, not the item we shipped.'), wrong);
+	const one = fitRemarks('word '.repeat(80));
+	assert.ok(one.length <= 255 && one.endsWith('…'), one);
+	// the request stays, even when the second sentence would fill the box
+	const ask = fitRemarks('RTO #Dropy-9001N (AWB SH100000001IN) shows "Delivered" on 27 Dec 2026, but nobody came to our warehouse that day and nothing was handed over to us. Our CCTV of the whole day shows no courier at the gate, we checked it twice. Please share the POD (receiver signature, delivery photo, receiver name and ID) or approve the claim for Rs 1,999.');
+	assert.ok(ask.length <= 255 && ask.endsWith('Please share the POD or approve the claim for Rs 1,999.'), ask);
+	const linkOnly = fitRemarks(`${'x'.repeat(200)} ${LINK}`);
+	assert.ok(linkOnly.length <= 255 && (!linkOnly.includes('http') || linkOnly.includes(LINK)), linkOnly);
+});
+
+test('India Post keeps its full name', () => {
+	assert.equal(carrierShort('India Post-Business Parcel Prepaid_2.0'), 'India Post');
+	assert.equal(carrierShort('DTDC Standard 250G'), 'DTDC');
+	assert.equal(carrierShort(null), 'the courier');
 });

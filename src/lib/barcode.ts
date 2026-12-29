@@ -31,6 +31,15 @@ export const warmUp = () => {
 
 export type PhotoCheck = (AwbVerdict | { state: 'unknown' }) & { zoom?: string };
 
+/** Is this parcel's AWB readable in the picture? null: the reader did not load. A picture it stumbles over counts as "no". */
+export async function readsAwb(c: HTMLCanvasElement, awbs: (string | null | undefined)[]): Promise<boolean | null> {
+	warmUp();
+	const detector = await shared?.catch(() => null);
+	if (!detector) return null;
+	const found = await detector.detect(c).catch(() => []);
+	return judgeCodes(found.map((f) => f.rawValue), awbs).state === 'match';
+}
+
 /**
  * Reads the label at the size it has inside the collage, so the answer is about what the courier will see.
  * `part`: only this piece of the image (the label tile of a finished collage). 'unknown' = the reader did not load

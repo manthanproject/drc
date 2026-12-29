@@ -25,6 +25,8 @@ if [ ! -x "$WORK/postgrest" ]; then
 fi
 printf 'db-uri = "postgres://postgres:pg@127.0.0.1:5432/drc_t"\ndb-schemas = "public"\ndb-anon-role = "service_role"\nserver-port = 3001\ndb-max-rows = 5000\n' > "$WORK/pgrst.conf"
 nohup "$WORK/postgrest" "$WORK/pgrst.conf" > "$WORK/pgrst.log" 2>&1 & echo $! > "$WORK/pgrst.pid"
+# made-up Drive files and DROPPY-Log rows for the claim files (dev/fake-google.mjs)
+export FAKE_DRIVE_DIR="$WORK/drive" FAKE_DROPPY="$WORK/droppy.json"; rm -rf "$FAKE_DRIVE_DIR"; mkdir -p "$FAKE_DRIVE_DIR"; node "$RIG/files.mjs"
 nohup node "$RIG/servers.mjs" > "$WORK/servers.log" 2>&1 & echo $! > "$WORK/servers.pid"
 cd "$ROOT"; [ -d node_modules ] || npm ci
 APP_PASSWORD=pw DRC_MAIL_TOKEN=tok SUPABASE_URL=http://127.0.0.1:3000 SUPABASE_SECRET_KEY=x CRON_SECRET=c NODE_OPTIONS="--import ./dev/fake-google.mjs" \

@@ -24,3 +24,8 @@ test('one ticket message: arrived parcels to close, missing ones to keep chasing
 	assert.match(three, /1 \(A\), 2 \(B\) and 3 \(C\) have now reached our warehouse, please close them\. 4 \(D\) and 5 \(E\) are still not received, please continue on them\./);
 	assert.ok(!/costech/i.test(t));
 });
+
+test('a parcel arrives while its ticket has no number yet', () => {
+	const t = arrivedTicketText('9001 pending', [{ orderName: '#Dropy-9001', awb: '7D100000001' }], []);
+	assert.equal(t.split('\n')[0], 'Update on our ticket: 7D100000001 (#Dropy-9001) has now reached our warehouse, please close it.');
+});

@@ -32,7 +32,7 @@ test('matchToken: AWB first, else every parcel with that order no', () => {
 });
 
 test('planRow: every case', () => {
-	const ref = '129615';
+	const ref = '900615';
 	assert.equal(planRow(rto('a', { rto_delivered_at: iso(30) }), null, ref, 'velocity').action, 'new_mdnd');
 	assert.equal(planRow(rto('b', { stage: 'in_flight', last_movement_at: iso(300) }), null, ref, 'velocity').action, 'new_lost');
 	assert.match(planRow(rto('c', { stage: 'lost' }), null, ref, 'velocity').what, /courier says lost/);
@@ -48,11 +48,12 @@ test('planRow: every case', () => {
 	assert.equal(planRow(r, claim('1', 'h', { status: 'draft', reason: 'wrong_product', channel: 'panel_dispute' }), ref, 'velocity').action, 'raise_draft');
 	assert.equal(planRow(r, claim('2', 'h', { status: 'approved', ticket_ref: '#400' }), ref, 'velocity').what, 'Approved, credit note not paid → chase it on this ticket (was #400)');
 	assert.equal(planRow(r, claim('3', 'h', { ticket_ref: null }), ref, 'velocity').action, 'add_ref');
+	assert.equal(planRow(r, claim('3', 'h', { ticket_ref: '9001 pending' }), ref, 'velocity').action, 'add_ref', 'a stand-in is replaced by the number, not escalated');
 	const mv = planRow(r, claim('4', 'h', { channel: 'panel_dispute', reason: 'wrong_product' }), ref, 'velocity');
 	assert.equal(mv.action, 'move');
 	assert.match(mv.what, /was the panel dispute/);
-	assert.equal(planRow(r, claim('5', 'h', { ticket_ref: '#128281' }), ref, 'velocity').what, 'MDND claim → escalated to this ticket (was #128281)');
-	const same = planRow(r, claim('6', 'h', { ticket_ref: '#129615' }), '#129615', 'velocity');
+	assert.equal(planRow(r, claim('5', 'h', { ticket_ref: '#900281' }), ref, 'velocity').what, 'MDND claim → escalated to this ticket (was #900281)');
+	const same = planRow(r, claim('6', 'h', { ticket_ref: '#900615' }), '#900615', 'velocity');
 	assert.equal(same.action, 'same');
 	assert.equal(same.ok, false);
 });
@@ -157,4 +158,11 @@ test('buildTat: 48 h from the courier scan, check then raise, missed to tickets'
 	assert.equal(leftTone(NOW + 30 * H, NOW), 'ok');
 	assert.equal(buildTat(rtos, claims, { ...RULES, windowDays: 7 }, NOW).missed.n, 0, 'window follows the setting');
 	void DAY;
+});
+
+test('a ticket whose number is missing: the follow-up says so instead of naming a number', () => {
+	const p = { claimId: '1', rtoId: 'a', label: '#9001', orderName: '#Dropy-9001', awb: '7D100000001', carrier: 'DTDC', reason: 'lost', status: 'raised', closeResult: null, open: true, amount: 1999, raisedAt: null, scannedAt: null };
+	const f = followUpText({ ref: '9001 pending', raisedAt: '2026-12-09T06:30:00Z', parcels: [p] });
+	assert.match(f, /^Hi Team,\nFollowing up on the ticket we raised on 9 Dec 2026 \(its number has not reached us\)\. No resolution yet for:\n7D100000001 \(#Dropy-9001\)/);
+	assert.doesNotMatch(f, /pending/i);
 });

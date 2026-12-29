@@ -3,6 +3,7 @@ import { db } from './supabase.ts';
 import { fail, UUID } from './actions.ts';
 import { rtosByIds, settings } from './rto-data.ts';
 import { cleanTicketRef } from '#lib/tickets.ts';
+import { isPendingRef } from '#lib/claims.ts';
 import {
 	parseTokens, matchToken, planRow, deskTicketText, buildTicketDesk, isPaidClaim, OPEN_CLAIM,
 	type DeskClaim, type DeskCourier, type PlanRow
@@ -150,6 +151,33 @@ export async function checkTicket(raw: unknown) {
 	return { courier, rows, notFound, subject: text.subject, body: text.body };
 }
 
+/** '9001 pending' only stood in for the number that comes now: take it away, so assign_ticket() adds the number instead of escalating. */
+async function takePending(rtoIds: string[]): Promise<{ id: string; ticket_ref: string }[]> {
+	const { data, error: e } = await db().from('claims').select('id, ticket_ref').in('rto_id', rtoIds).eq('channel', 'support_ticket').in('status', [...OPEN_CLAIM]).ilike('ticket_ref', '% pending');
+	if (e) throw new Error(`claims: ${e.message}`);
+	const held = (data ?? []) as { id: string; ticket_ref: string }[];
+	if (!held.length) return [];
+	const { error: e2 } = await db().from('claims').update({ ticket_ref: null }).in('id', held.map((c) => c.id));
+	if (e2) throw new Error(`claims: ${e2.message}`);
+	return held;
+}
+async function putPendingBack(held: { id: string; ticket_ref: string }[]) {
+	for (const c of held) await db().from('claims').update({ ticket_ref: c.ticket_ref }).eq('id', c.id).is('ticket_ref', null);
+}
+/** Undo reads the claim as it was before: with the stand-in, not without a number. */
+async function undoToPending(held: { id: string; ticket_ref: string }[], firstEvent: number | null, batch: string) {
+	if (!held.length || !firstEvent) return;
+	const { data } = await db().from('events').select('id, payload').gte('id', firstEvent).eq('payload->>batch', batch);
+	for (const ev of (data ?? []) as { id: number; payload: { claim?: { id?: string; claim_before?: Record<string, unknown> } } }[]) {
+		const claim = ev.payload.claim;
+		const was = held.find((h) => h.id === claim?.id);
+		if (!was || !claim?.claim_before) continue;
+		const payload = { ...ev.payload, claim: { ...claim, claim_before: { ...claim.claim_before, ticket_ref: was.ticket_ref } } };
+		const { error: e } = await db().from('events').update({ payload }).eq('id', ev.id);
+		if (e) console.error('undo to pending', e.message); // the number is saved; only Undo would leave it empty
+	}
+}
+
 /** Put one ticket no. on the parcels. {courier, ticket_ref, rto_ids[], raised_on?, description?} → assign_ticket() result */
 export async function assignTicket(raw: unknown) {
 	const b = obj(raw);
@@ -163,12 +191,15 @@ export async function assignTicket(raw: unknown) {
 	if (courier) args.courier = courier;
 	if (typeof b.raised_on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.raised_on)) args.raised_on = b.raised_on;
 	if (typeof b.description === 'string' && b.description.trim()) args.description = b.description.trim().slice(0, 12000);
+	const waiting = isPendingRef(ref) ? [] : await takePending(ids);
 	const { data, error: e } = await db().rpc('assign_ticket', { p_args: args });
 	if (e) {
+		await putPendingBack(waiting);
 		const m = e.message.match(/DRC_TICKET_NOT_ELIGIBLE (\S+)/);
 		if (m) error(409, `#${m[1]} cannot go on a ticket (scanned in or closed). Press Check again`);
 		fail(e.message);
 	}
+	await undoToPending(waiting, data.event_id, data.batch);
 	return data as { event_id: number | null; n: number; new: number; raised: number; moved: number; same: number; ticket_ref: string; courier: string };
 }
 
